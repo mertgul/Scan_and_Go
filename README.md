@@ -1,161 +1,166 @@
 # 📱 Scan & Go — Akıllı Perakende ve Mağaza İçi Alışveriş Ekosistemi
 
-![Flutter](https://img.shields.io/badge/Flutter-3.12%2B-blue?logo=flutter)
-![Firebase](https://img.shields.io/badge/Firebase-Firestore%20%7C%20Auth-amber?logo=firebase)
-![Clean Architecture](https://img.shields.io/badge/Architecture-Clean%20Architecture-emerald)
-![Security](https://img.shields.io/badge/Security-HMAC--SHA256%20%7C%20Replay--Proof-teal)
-![License](https://img.shields.io/badge/License-MIT-lightgrey)
+![Flutter](https://img.shields.io/badge/Flutter-Dart%203.12%2B-blue?logo=flutter)
+![React](https://img.shields.io/badge/Admin%20Web-React%2019%20%7C%20Vite%208-61DAFB?logo=react)
+![Firebase](https://img.shields.io/badge/Firebase-Firestore%20%7C%20Auth%20%7C%20Functions%20(Node%2020)-amber?logo=firebase)
+![Security](https://img.shields.io/badge/Security-HMAC--SHA256%20%7C%20Multi--PSP-teal)
 
-**Scan & Go**, fiziksel perakende mağaza alışveriş deneyimini uçtan uca dijitalleştiren; müşterilerin ürün barkodlarını kendi akıllı telefonlarıyla okutarak sepet oluşturabildiği, mağaza içi AR yönlendirmesi alabildiği, kasada sıra beklemeden saniyeler içinde ödeme yapıp güvenli turnike QR koduyla çıkış yapabildiği yeni nesil bir mobil ve web ekosistemidir.
+**Scan & Go**, fiziksel perakende mağaza alışveriş deneyimini uçtan uca dijitalleştiren; müşterilerin ürün barkodlarını kendi akıllı telefonlarıyla okutarak sepet oluşturabildiği, mağaza içi AR ve reyon yönlendirmesi alabildiği, kasada sıra beklemeden çoklu ödeme sağlayıcıları (**Stripe, iyzico, PayTR, Apple Pay, Google Pay, Mağaza Cüzdanı**) ile ödeme yapıp kriptografik turnike QR koduyla çıkış yapabildiği mobil + web + serverless ekosistemidir.
 
-Proje, hem müşteriler için **Flutter Mobil Uygulaması**'nı hem de mağaza yöneticileri için modern **React Web Yönetim Portalı (`admin_web`)**'nı içerir.
+Proje üç ana bileşenden oluşur:
+- **Flutter Mobil Uygulaması (`lib/`)** — Müşteri alışverişi ve mobil personel/yönetici işlemleri (Dev / Staging / Prod flavor destekli).
+- **React Yönetim Portalı (`admin_web/`)** — Mağaza, stok, kullanıcı, iade, işlem, erişim logu ve ödeme sağlayıcısı yönetimi.
+- **Firebase Cloud Functions & Firestore Rules (`functions/`, `firestore.rules`)** — Sunucu doğrulamalı ödeme oturumları, webhook işleme, atomik stok düşümü, turnike token imzalama/tüketimi ve denetim kayıtları.
 
 ---
 
 ## ✨ Temel Yetenekler ve Özellikler
 
 ### 🛡️ 1. Kayıp Önleme ve Turnike Güvenliği (Loss Prevention)
-* **Kriptografik Turnike Çıkış QR Kodu:** Fiş oluşturulduğunda HMAC-SHA256 imzalı, 2 dakikalık zaman aşımına (TTL) ve tek kullanımlık `nonce` değerine sahip dinamik çıkış token'ı üretilir.
-* **Kalıcı Replay-Attack Koruması:** Tüketilen geçiş token'ları Firestore veritabanına işlenir; cihaz yeniden başlatılsa veya farklı turnikelerde okutulsa dahi aynı QR kodun tekrar kullanımı engellenir.
-* **Rastgele Sepet Denetimi (Random Basket Audit):** Alışveriş hızı, sepet tutarı ve müşteri geçmişini analiz eden dinamik risk skoru algoritması şüpheli durumlarda görevli denetimi tetikler.
-* **Görevli Denetim Arayüzü:** Mağaza personeli müşterinin QR kodunu okutarak sepet içerisinden rastgele seçilen ürünleri kamera ile tarayarak fiziksel sepet doğrulaması yapar.
-* **18+ Yaş Sınırı ve Güvenlik Alarmlı Ürünler:** Tütün/alkol veya güvenlik etiketli ürünler sepete eklendiğinde interaktif onay penceresi açılır ve çıkışta görevli kontrolü zorunlu kılınır.
+* **Sunucu İmzalı Çıkış QR Kodu (`SG_GATE_v2`):** Fiş onaylandığında HMAC-SHA256 imzalı, TTL süreli ve kriptografik `nonce` içeren dinamik çıkış token'ı üretilir (`renewGateToken` desteğiyle).
+* **Kalıcı Replay-Attack Koruması:** `consumeGateToken` Cloud Function üzerinden tüketilen QR geçiş token'ları `consumed_gate_tokens` koleksiyonuna yazılır; aynı QR kodun tekrar kullanımı engellenir.
+* **Rastgele ve Risk Bazlı Sepet Denetimi:** Sunucu taraflı risk skoru ve `auditStatus` değerlendirmesi ile şüpheli durumlarda görevli denetimi tetiklenir.
+* **18+ Yaş Sınırı ve Güvenlik Alarmlı Ürünler:** Kısıtlı veya güvenlik etiketli ürünler sepete eklendiğinde ek onay ve çıkış kontrolü uygulanır.
 
-### 🛒 2. Akıllı Barkod Tarama ve Terazi Entegrasyonu
-* **Seri Barkod Okuyucu (Batch Scanning):** Kamerayı ürünlere tutarak aralıksız birden fazla barkodu peş peşe algılayan, mükerrer okuma korumalı (cooldown) ve inceleme panelli tarama motoru.
-* **GS1 / EAN-13 Terazi ve Şarküteri Çözümleyici:** Market terazilerinden basılan `20-29` önekli değişken gramajlı ve fiyat gömülü etiketleri anında kg fiyatı ve gramaja dönüştüren ayrıştırıcı.
-* **Global Ürün Veritabanı (Open Food Facts):** Bilinmeyen ürün barkodları tek tıkla küresel veri tabanından sorgulanarak görsel, kategori ve marka bilgileriyle sisteme kaydedilir.
+### 💳 2. Çoklu Ödeme Sağlayıcıları (Multi-PSP) & Cüzdan
+* **Desteklenen PSP Altyapıları:** `Stripe` (PaymentIntents + webhook imza/replay kontrolü), `iyzico` (IYZWSv2 HMAC-SHA256), `PayTR` (token + callback HMAC-SHA256), **Apple Pay / Google Pay (`pay` paketi)** ve **Mağaza Cüzdanı**.
+* **Sunucu Doğrulamalı Ödeme Oturumları:** `createPaymentSession` -> `verifyAndCompletePayment` -> `paymentWebhook` akışı ile fiyatlar sunucuda katalogdan doğrulanır, tutar eşleşmesi kontrol edilir ve ödeme tamamlanınca atomik stok düşümü yapılır.
+* **Admin Panelinden PSP ve Gizli Anahtar Yönetimi:** `PaymentGateways.jsx` üzerinden sağlayıcıların aktiflik, sandbox/live modu ve gizli anahtarları yönetilir; secret değerler istemcinin erişemediği `system/payment_secrets` dokümanında saklanır.
+* **Dijital Fiş, PDF Fatura & İade:** Kurumsal A4 PDF fatura oluşturma ve `adminProcessRefund` Cloud Function üzerinden onaylanan self-servis iade akışı.
 
-### 👥 3. Sosyal ve Birlikte Alışveriş (Shared Cart & Split Bill)
-* **Ortak Sepet Modu:** Arkadaş veya aile grupları 6 haneli davet koduyla aynı sepete bağlanabilir, herkes kendi telefonundan ürün ekleyip çıkarabilir.
-* **Canlı Hesap Bölüşümü (Split Bill):** Eşit bölüşüm (`equal`), tek kişinin ödemesi (`single`) veya herkesin kendi eklediği ürünü ödemesi (`itemized`) seçenekleriyle anlık pay hesaplama.
+### 🛒 3. Akıllı Barkod Tarama ve Terazi Entegrasyonu
+* **Seri Barkod Okuyucu (Batch Scanning):** Mükerrer okuma korumalı (`cooldown`) ve inceleme panelli seri tarama motoru.
+* **GS1 / EAN-13 Terazi Çözümleyici:** Market terazilerinden basılan `20-29` önekli gramaj ve fiyat gömülü barkodların sınır kontrolleriyle ayrıştırılması.
+* **Akıllı Terazi & BLE Beacon Altyapısı:** `SmartScaleService` ve `BleBeaconService` servis katmanları.
 
-### 💳 4. Ödeme, Cüzdan ve Dijital Fiş
-* **Esnek Ödeme Yöntemleri:** Kredi kartı, Mağaza Cüzdanı (`Wallet`) ve Sadakat Puanları (`Loyalty Points`) ile karma ödeme.
-* **Biyometrik Ödeme Onayı:** Cüzdan ödemelerinde FaceID veya Parmak İzi ile güvenli doğrulama.
-* **Tırtıklı Dijital Fiş ve PDF Fatura:** Gerçek kağıt fiş görünümünde dijital fiş tasarımı ve tek tıkla resmi, kurumsal A4 formatında Türkçe karakter uyumlu PDF fatura indirme/yazdırma.
-* **Self-Servis İade & İtiraz:** Müşteriler geçmiş fişlerindeki ürünler için adet belirterek iade talebi oluşturabilir; onaylandığında tutar otomatik cüzdana aktarılır.
+### 👥 4. Sosyal Alışveriş, Favoriler ve Listeler
+* **Ortak Sepet & Hesap Bölüşümü (`SharedCartProvider`):** 6 haneli davet koduyla paylaşımlı sepet; eşit (`equal`), tek kişi (`single`) veya ürün bazlı (`itemized`) ödeme (`paySharedCartShare` ile `payment_sessions` doğrulamalı).
+* **Paylaşımlı Alışveriş Listeleri, Kontrol Listesi ve Favoriler:** `SharedListProvider`, `ShoppingChecklistScreen` ve `FavoritesProvider`.
 
-### 🗺️ 5. AR Navigasyon ve Mağaza İçi Rota Optimizasyonu
-* **A\* ve TSP (Gezgin Satıcı) Rota Çizimi:** Sepetteki ürünlerin mağaza reyonlarındaki koordinatları hesaplanarak en kısa yürüyüş rotası 2D haritada çizilir.
-* **Artırılmış Gerçeklik (AR Navigation):** Canlı kamera görüntüsü üzerinde fütüristik yönlendirme okları, mesafe göstergeleri ve hedef ürün bulucu HUD ekranı.
+### 🗺️ 5. Mağaza İçi AR Navigasyon, Çoklu Şube ve Sesli Asistan
+* **A\* ve TSP Rota Optimizasyonu + AR HUD:** Sepetteki ürünler için en kısa yürüyüş rotası ve kamera tabanlı AR yönlendirme (`ar_navigation_screen.dart`).
+* **GPS / Geofencing & Bildirimler:** Aktif şube seçimi, konum tabanlı bildirimler (FCM + local notifications).
+* **Sesli Alışveriş Asistanı:** Türkçe/İngilizce doğal sesli komut motoru (`SpeechToText` / `FlutterTts`).
 
-### 📍 6. Çoklu Şube ve Geofencing Bildirimleri
-* **GPS Tabanlı Şube Tespiti:** Kullanıcının konumuna göre en yakın şubenin otomatik seçilmesi ve harita üzerinde 50m geofence çemberlerinin gösterimi.
-* **FCM & Yerel Bildirimler:** Müşteri market kapsama alanına girdiğinde hoş geldiniz bildirimi ve şube indirimleri gönderimi.
-
-### 🗣️ 7. Sesli Alışveriş Asistanı
-* **Eller Serbest Alışveriş:** Doğal konuşma diliyle Türkçe ve İngilizce komutları işleyen ("sepete süt ekle", "ekmeği çıkar", "sepet tutarım ne kadar?") sesli asistan motoru.
-
-### 📊 8. Çift Platformlu Yönetici Paneli (Mobile & React Web)
-* **Canlı KPI Dashboard:** Toplam ciro, kâr, sepet ortalaması ve `FL Chart` ile interaktif kategori satış grafikleri.
-* **Kritik Stok Alarmları:** 5 adetten az kalan ürünler için kırmızı alarm listesi ve stok çakışma çözümleyicisi (`Conflict Resolution`).
-* **ESL (Elektronik Raf Etiketi) Entegrasyonu:** Fiyat veya indirim güncellendiğinde dijital raf etiketlerini anında senkronize eden altyapı.
+### 📊 6. React Yönetim Portalı (`admin_web/`)
+* **Modüller:** `Dashboard`, `Products` (ESL ve CSV içe aktarma), `Stores` (2D mağaza harita editörü), `Transactions`, `Users`, `Refunds`, `Coupons`, `SharedCarts`, `SharedLists`, `AccessLogs`, `ApiKeysManager` ve `PaymentGateways`.
+* **Performans & Dayanıklılık:** `React.lazy` + `Suspense` ve `vite.config.js` `manualChunks` ile sekme bazlı kod bölme, kök/sekme `ErrorBoundary` ve `onSnapshot` sorgu limitleri.
 
 ---
 
-## 🏗️ Proje Mimarisi (Clean Architecture)
+## 🏗️ Proje Yapısı
 
-Proje, sürdürülebilirlik ve test edilebilirlik için **Clean Architecture** prensiplerine göre yapılandırılmıştır:
-
-```
-lib/
-├── core/                  # Çekirdek yardımcılar
-│   ├── errors/            # Özel Exception ve Hata sınıfları
-│   └── logging/           # Merkezi telemetri ve hata yakalayıcı (TelemetryService)
-├── data/                  # Veri katmanı
-│   └── datasources/local/ # O(1) RAM indeksli yüksek performanslı önbellek (LocalStorageEngine)
-├── domain/                # İş mantığı (Use Cases & Repository arayüzleri)
-├── models/                # Varlık modelleri (Product, Store, Receipt, Coupon, vb.)
-├── providers/             # State Management (Cart, Auth, Theme, Localization, SharedCart)
-├── services/              # Dış servisler ve entegrasyonlar
-│   ├── checkout_security_validator.dart   # İstemci sepet ve fiyat tahrifatı doğrulayıcısı
-│   ├── gate_security_token_service.dart   # Turnike HMAC-SHA256 QR token servisi
-│   ├── weighing_barcode_parser.dart       # GS1 / EAN-13 terazi barkodu çözümleyici
-│   ├── database_service.dart              # Firestore & Storage veritabanı köprüsü
-│   └── notification_service.dart          # FCM & Local Notifications
-├── utils/                 # A* Pathfinder, string benzerlik ve resim yardımcıları
-├── widgets/               # Ortak atomik UI bileşenleri
-└── screens/               # Kullanıcı arayüz ekranları
-    ├── home/              # Mağaza vitrini, reyonlar ve ürün detayları
-    ├── scanner/           # Kamera, lazer animasyonu ve çoklu okuma paneli
-    ├── cart/              # Sepet yönetimi, kuponlar ve ortak alışveriş
-    ├── payment/           # Kredi kartı ve biyometrik cüzdan ödeme ekranı
-    ├── receipt/           # Dijital fiş, QR çıkış kodu ve iade başlatma
-    ├── ar/                # Artırılmış gerçeklik rota kılavuzu
-    └── admin/             # Mobil personel ve yönetici gösterge paneli
-
-admin_web/                 # React (Vite) Tabanlı Mağaza Yönetim Web Portalı
-├── src/
-│   ├── components/        # Dashboard, Ürünler, Kuponlar, Kullanıcılar, İadeler, Şubeler
-│   ├── firebase.js        # Web Firebase SDK yapılandırması
-│   └── App.jsx            # Yönetici portalı ana navigasyon ve durum yönetimi
+```text
+scan_and_go/
+├── lib/
+│   ├── core/                     # Ortam flavor'ları (app_environment), tema, ağ ve SSL yardımcıları
+│   ├── data/                     # Yerel önbellek (LocalStorageEngine) ve repository implementasyonları
+│   ├── domain/                   # Use case'ler ve repository arayüzleri
+│   ├── models/                   # Product, Store, Receipt, Coupon, AR ve liste modelleri
+│   ├── providers/                # Auth, Cart, SharedCart, SharedList, Currency, Theme, Voice vb.
+│   ├── services/                 # Checkout, PSP, Gate Token, Terazi, AR, BLE, PDF, Config servisleri
+│   ├── screens/                  # Home, Categories, Favorites, Scanner, Cart, Payment, Receipt, AR, Admin
+│   ├── main_dev.dart             # Dev flavor giriş noktası
+│   ├── main_staging.dart         # Staging flavor giriş noktası
+│   ├── main_prod.dart            # Production flavor giriş noktası
+│   └── firebase_options.example.dart
+├── admin_web/                    # React 19 + Vite 8 Yönetim Web Portalı
+│   ├── src/
+│   │   ├── components/           # Yönetim ekranları ve ortak modallar
+│   │   ├── services/             # adminService.js (Cloud Functions & audit log)
+│   │   └── utils/                # CSV, görsel URL ve rate limiter yardımcıları
+│   └── .env.example
+├── functions/                    # Firebase Cloud Functions (Node.js 20)
+│   ├── index.js                  # Ödeme oturumları, webhook, fiş, iade, rol ve turnike uçları
+│   └── package.json
+├── firestore.rules               # Rol bazlı erişim ve collection bazlı yazma kısıtları
+├── test/                         # 28 test dosyası (güvenlik, mimari, ödeme, UI/taşma, widget testleri)
+├── tool/
+│   ├── sims_office/              # Sıfır bağımlılıklı Swarm canlı ofis görselleştiricisi
+│   └── ar_scene_preview.dart     # AR sahne önizleme aracı
+└── .github/workflows/ci.yml      # GitHub Actions CI iş akışı
 ```
 
 ---
 
 ## 🔒 Güvenlik Mimarisi
 
-* **Rol Tabanlı Erişim:** Firestore güvenlik kuralları (`firestore.rules`) seviyesinde yetki yükseltme (Privilege Escalation) tamamen engellenmiştir.
-* **Stok Güvenliği:** Sıradan müşterilerin katalog fiyatlarını değiştirmesi yasaklanmış; sadece ödeme sırasında atomik stok düşümüne izin verilmiştir.
-* **Denetim İzi Koruması:** Fişlerin müşteriler tarafından veritabanından silinmesi engellenmiş, geriye dönük mali ve güvenlik denetim izi garantiye alınmıştır.
-* **Gelişmiş Fiyat Doğrulaması:** Yetkisiz/tanımsız ürün barkodları ve 1 kuruş gibi tahrif edilmiş terazi barkodları güvenlik motoru tarafından anında reddedilir.
+* **Gizli Anahtar İzolasyonu (`firestore.rules`):** `system/payment_secrets`, `payment_sessions`, `consumed_gate_tokens`, `audit_logs`, `used_coupons` ve `receipts` (create) koleksiyonlarına istemci yazımı kapalıdır (`allow write: if false`). `system/api_keys` yalnızca admin yetkisine açıktır.
+* **Custom Claims Rol Kontrolü:** Rol doğrulaması JWT Custom Claims öncelikli yapılır; `users/{uid}` üzerinden istemcinin `role`, `balance` veya `loyaltyPoints` alanlarını yükseltmesi kurallarla engellenir.
+* **Ortam Bazlı Mock İzolasyonu:** Canlı (`prod`) flavor ve production Cloud Functions ortamında `mock_` kimlik doğrulaması ve `sandbox_simulation` ödemeleri kapalıdır.
+* **Repoda Gizli Bilgi Bulunmaz:** `google-services.json`, `GoogleService-Info.plist`, `lib/firebase_options.dart`, `admin_web/.env.local`, `android/local.properties` ve imza anahtarları `.gitignore` ile korunur; repo içinde yalnızca `.example` şablonları paylaşılır.
 
 ---
 
 ## 🚀 Başlangıç ve Kurulum
 
 ### Ön Koşullar
-* Flutter SDK (v3.12.0 veya üzeri)
-* Dart SDK (v3.0.0 veya üzeri)
-* Node.js & npm (React Web Admin Paneli için - opsiyonel)
-* Etkin bir Firebase Projesi (`Firestore`, `Authentication`, `Messaging`)
+* Flutter SDK (Dart `3.12.2+`)
+* Node.js `20+` ve `npm` (Admin Web & Cloud Functions için)
+* Etkin bir Firebase Projesi (`Firestore`, `Authentication`, `Cloud Functions`, `Messaging`)
 
-### 1. Flutter Mobil Uygulamasını Çalıştırma
+### 1. Repoyu Klonlayın
+```bash
+git clone https://github.com/mertgul/Scan_and_Go.git
+cd Scan_and_Go
+```
 
-1. Projeyi klonlayın:
-   ```bash
-   git clone https://github.com/mertgul/scan-go.git
-   cd scan-go
-   ```
-
-2. Bağımlılıkları yükleyin:
+### 2. Flutter Mobil Uygulaması Kurulumu
+1. Firebase ve Maps şablonlarını kendi proje bilgilerinizle doldurun:
+   * `lib/firebase_options.example.dart` -> `lib/firebase_options.dart` (veya `flutterfire configure` çalıştırın)
+   * `android/app/google-services.example.json` -> `android/app/google-services.json`
+   * `android/local.properties.example` -> `android/local.properties` (içine `MAPS_API_KEY` ve Flutter/SDK yollarını ekleyin)
+2. Bağımlılıkları yükleyip çalıştırın:
    ```bash
    flutter pub get
+   flutter run -t lib/main_dev.dart --flavor dev
    ```
 
-3. Uygulamayı başlatın:
+### 3. React Admin Web Portalı (`admin_web/`)
+1. Örnek ortam dosyasını kopyalayıp kendi Firebase Web yapılandırmanızı girin:
    ```bash
-   flutter run
+   cp admin_web/.env.example admin_web/.env.local
    ```
-
-### 2. React Admin Web Portalını Çalıştırma (`admin_web`)
-
-1. Web dizinine geçin:
+2. Bağımlılıkları yükleyip geliştirme sunucusunu veya production build'i çalıştırın:
    ```bash
    cd admin_web
-   ```
-
-2. Bağımlılıkları yükleyip dev sunucusunu başlatın:
-   ```bash
    npm install
+   npm run lint
    npm run dev
    ```
 
+### 4. Firebase Cloud Functions ve Firestore Kuralları (`functions/`)
+```bash
+cd functions
+npm install
+node --check index.js
+cd ..
+firebase deploy --only firestore:rules,functions
+```
+
+> Canlı ortama çıkmadan önce yapılması gereken manuel adımlar (canlı PSP anahtarları, SSL pinning SPKI pinleri, Android release keystore ve API kısıtlamaları) için [sonrası.md](sonrası.md) ve [PRODUCTION_SECURITY_CHECKLIST.md](PRODUCTION_SECURITY_CHECKLIST.md) dosyalarına bakın.
+
 ---
 
-## 🧪 Testlerin Çalıştırılması
-
-Projede güvenlik doğrulayıcıları, turnike token algoritmaları, terazi barkod çözümleyicileri ve mimari katmanları kapsayan otomatik testler yer alır:
+## 🧪 Doğrulama ve Testler
 
 ```bash
-# Tüm birim, güvenlik ve widget testlerini çalıştır
-flutter test
+# Flutter statik analiz ve tüm testler (28 test dosyası)
+flutter analyze --no-pub
+flutter test --no-pub
 
-# Spesifik güvenlik testlerini çalıştır
-flutter test test/checkout_security_test.dart
-flutter test test/gate_security_token_test.dart
-flutter test test/weighing_barcode_test.dart
+# Admin Web lint ve production build
+npm --prefix admin_web run lint
+npm --prefix admin_web run build
+
+# Cloud Functions sözdizimi kontrolü
+node --check functions/index.js
+```
+
+### Geliştirici Aracı: Sims Office (Swarm İzleyici)
+Antigravity Swarm ajanlarının görev ve pano hareketlerini tarayıcıda canlı izlemek için harici paket gerektirmeyen yerel aracı başlatabilirsiniz:
+```bash
+node tool/sims_office/server.js --open
 ```
 
 ---
@@ -164,18 +169,11 @@ flutter test test/weighing_barcode_test.dart
 
 | Alan | Kullanılan Kütüphane ve Teknolojiler |
 | :--- | :--- |
-| **Mobil Çerçeve** | Flutter (Material 3) & Dart |
-| **Yönetim Paneli** | React 18, Vite, Lucide Icons, CSS Grid/Flex |
+| **Mobil Çerçeve** | Flutter (Material 3) & Dart `3.12+` |
+| **Yönetim Web Paneli** | React `19`, Vite `8`, `oxlint`, Recharts `3`, Lucide React |
+| **Backend & Sunucu** | Firebase Cloud Functions (Node.js `20`, `firebase-admin`), Cloud Firestore, Firebase Auth |
+| **Ödeme & Güvenlik** | Stripe / iyzico / PayTR HTTP & Webhook entegrasyonları, `pay` (Apple Pay & Google Pay), `local_auth`, `flutter_secure_storage`, HMAC-SHA256 |
 | **Durum Yönetimi** | Provider |
-| **Veritabanı & Kimlik** | Firebase Core, Cloud Firestore, Firebase Auth |
-| **Kamera & Barkod** | Mobile Scanner, QR Flutter, Crypto (HMAC-SHA256) |
-| **Konum & Harita** | Geolocator, Google Maps Flutter |
-| **Erişilebilirlik & Ses** | Speech to Text, Flutter TTS |
-| **Grafikler & PDF** | FL Chart, PDF, Printing |
-| **Tipografi** | Google Fonts (Outfit, Share Tech Mono) |
-
----
-
-## 📄 Lisans
-
-Bu proje [MIT Lisansı](LICENSE) kapsamında lisanslanmıştır.
+| **Kamera, Konum & AR** | Mobile Scanner, QR Flutter, Geolocator, Google Maps Flutter, Vector Math |
+| **Ses, Grafik & PDF** | Speech to Text, Flutter TTS, FL Chart, PDF, Printing |
+| **Bildirim & Bağlantı** | Firebase Messaging, Flutter Local Notifications, Connectivity Plus |

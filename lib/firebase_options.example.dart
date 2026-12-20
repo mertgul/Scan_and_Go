@@ -1,6 +1,7 @@
 // Example template for lib/firebase_options.dart.
 // Run `flutterfire configure` (or copy this file to lib/firebase_options.dart)
 // and fill in your own Firebase project configuration.
+// ignore_for_file: type=lint
 import 'package:firebase_core/firebase_core.dart' show FirebaseOptions;
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, kIsWeb, TargetPlatform;

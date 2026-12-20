@@ -6,30 +6,44 @@ import '../../core/theme/app_dimensions.dart';
 class AppShimmer extends StatefulWidget {
   final Widget child;
   final bool enabled;
+  final bool _useShaderMask;
+  final double? _boxWidth;
+  final double? _boxHeight;
+  final BorderRadius? _boxBorderRadius;
 
   const AppShimmer({
     super.key,
     required this.child,
     this.enabled = true,
-  });
+  })  : _useShaderMask = true,
+        _boxWidth = null,
+        _boxHeight = null,
+        _boxBorderRadius = null;
 
-  /// Convenient helper to create a rounded shimmer placeholder box.
+  const AppShimmer._directBox({
+    required this.enabled,
+    double? width,
+    double? height,
+    BorderRadius? borderRadius,
+  })  : _useShaderMask = false,
+        _boxWidth = width,
+        _boxHeight = height,
+        _boxBorderRadius = borderRadius,
+        child = const SizedBox.shrink();
+
+  /// Convenient helper to create a rounded shimmer placeholder box without
+  /// relying on ShaderMask (avoids solid-black rendering artifacts on Impeller).
   static Widget box({
     required BuildContext context,
     double? width,
     double? height,
     BorderRadius? borderRadius,
   }) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return AppShimmer(
-      child: Container(
-        width: width,
-        height: height,
-        decoration: BoxDecoration(
-          color: AppColors.shimmerBase(isDark),
-          borderRadius: borderRadius ?? AppDimensions.borderRadiusMd,
-        ),
-      ),
+    return AppShimmer._directBox(
+      enabled: true,
+      width: width,
+      height: height,
+      borderRadius: borderRadius ?? AppDimensions.borderRadiusMd,
     );
   }
 
@@ -70,13 +84,46 @@ class _AppShimmerState extends State<AppShimmer> with SingleTickerProviderStateM
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.enabled) {
-      return widget.child;
-    }
-
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final baseColor = AppColors.shimmerBase(isDark);
     final highlightColor = AppColors.shimmerHighlight(isDark);
+
+    if (!widget._useShaderMask) {
+      if (!widget.enabled) {
+        return Container(
+          width: widget._boxWidth,
+          height: widget._boxHeight,
+          decoration: BoxDecoration(
+            color: baseColor,
+            borderRadius: widget._boxBorderRadius ?? AppDimensions.borderRadiusMd,
+          ),
+        );
+      }
+
+      return AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          final start = (_controller.value * 3.0) - 1.0;
+          return Container(
+            width: widget._boxWidth,
+            height: widget._boxHeight,
+            decoration: BoxDecoration(
+              borderRadius: widget._boxBorderRadius ?? AppDimensions.borderRadiusMd,
+              gradient: LinearGradient(
+                begin: Alignment(-1.0 + start, -0.3),
+                end: Alignment(1.0 + start, 0.3),
+                colors: [baseColor, highlightColor, baseColor],
+                stops: const [0.0, 0.5, 1.0],
+              ),
+            ),
+          );
+        },
+      );
+    }
+
+    if (!widget.enabled) {
+      return widget.child;
+    }
 
     return AnimatedBuilder(
       animation: _controller,
@@ -84,6 +131,9 @@ class _AppShimmerState extends State<AppShimmer> with SingleTickerProviderStateM
         return ShaderMask(
           blendMode: BlendMode.srcATop,
           shaderCallback: (bounds) {
+            if (bounds.isEmpty || bounds.width <= 0 || bounds.height <= 0) {
+              return LinearGradient(colors: [baseColor, baseColor]).createShader(const Rect.fromLTWH(0, 0, 1, 1));
+            }
             final double value = _controller.value;
             final double start = (value * 3.0) - 1.0; // from -1.0 to 2.0
             return LinearGradient(

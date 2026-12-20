@@ -92,7 +92,7 @@ final List<Product> mockSeedProducts = [
     turkishDescription: 'İncecik ve çıtır çıtır patates cipsi, tuzun mükemmel dengesi.',
     price: 45.00,
     costPrice: 27.00,
-    imageUrl: 'https://images.unsplash.com/photo-1566478989037-eec170784d20?w=400&q=80',
+    imageUrl: 'https://images.unsplash.com/photo-1613919113640-25732ec5e61f?w=400&q=80',
     category: 'Snacks',
     turkishCategory: 'Atıştırmalık',
   ),

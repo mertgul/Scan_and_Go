@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android Network Security Configuration
+  
+  Bu dosya tum HTTP (sifresiz) trafigi engeller ve sadece HTTPS'e izin verir.
+  Ek olarak, Firebase Cloud Functions endpoint'i icin SSL Pinning tanimlar.
+  
+  Kaynak: https://developer.android.com/training/articles/security-config
+-->
+<network-security-config>
+
+    <!-- Debug ortaminda cleartext trafikten kacinin, sadece localhost'a izin verin -->
+    <debug-overrides>
+        <trust-anchors>
+            <!-- Debug sertifikalarina guvenmek icin: sadece gelistirme sirasinda -->
+            <certificates src="system" />
+        </trust-anchors>
+    </debug-overrides>
+
+    <!--
+        Uretim varsayilani: Sadece sistem CA'larina guven, sifresiz HTTP'yi engelle.
+        cleartextTrafficPermitted="false" -> HTTP istekleri tamamen reddedilir.
+    -->
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <!--
+        Cloud Functions ve Firestore icin SSL Pinning (yaprak pinler + GTS Root R1 yedek CA pini)
+        NOT: Yaprak pinleri dogrudan googleapis.com alt domainlerinin tamamina uygulanmaz;
+        boylece Auth/FCM alt domainleri farkli yaprak sertifika kullansa da baglanti kesilmez.
+    -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">us-central1-scan-go-3802d.cloudfunctions.net</domain>
+        <domain includeSubdomains="true">firestore.googleapis.com</domain>
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+        <pin-set expiration="2027-12-31">
+            <!-- Cloud Functions SPKI pini: -->
+            <pin digest="SHA-256">65UidYOIwd1IGcdSlZs+z8x6JjxOHyAwyaJObXvoLzI=</pin>
+            <!-- Firestore SPKI pini: -->
+            <pin digest="SHA-256">UdOU07FOcEFWQW0fc2XI1r5TD9xe6G2rEBMFpDWsSYM=</pin>
+            <!-- Yedek Root CA pini (Google Trust Services GTS Root R1 - sertifika yenileme korumasi): -->
+            <pin digest="SHA-256">hxqRlPTu1bMS/0DITB1SSu0vd4u/8l8TjPgfaAp63Xs=</pin>
+        </pin-set>
+    </domain-config>
+
+    <!-- Diger Firebase ve Google API endpoint'leri icin HTTPS zorunlulugu -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">firebaseapp.com</domain>
+        <domain includeSubdomains="true">firebase.google.com</domain>
+        <domain includeSubdomains="true">googleapis.com</domain>
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </domain-config>
+
+    <!-- Google Maps API icin guvenli baglanti -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">maps.googleapis.com</domain>
+        <domain includeSubdomains="true">maps.gstatic.com</domain>
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </domain-config>
+
+</network-security-config>

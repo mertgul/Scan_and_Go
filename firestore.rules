@@ -1,0 +1,197 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Yardımcı Güvenlik Fonksiyonları
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && request.auth.token.role == 'admin';
+    }
+
+    function isStaffOrAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.role in ['admin', 'staff', 'manager']
+      );
+    }
+
+    // Ürünler Kataloğu: Herkes okuyabilir, sadece admin ve staff değiştirebilir
+    match /products/{productId} {
+      allow read: if true;
+      allow write: if isStaffOrAdmin();
+    }
+
+    // Kuponlar: Aktif olanları herkes okuyabilir, sadece admin ekleyip silebilir
+    match /coupons/{couponCode} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Şubeler ve Şube İçi Envanter:
+    match /stores/{storeId} {
+      allow read: if true;
+      allow write: if isStaffOrAdmin();
+
+      match /inventory/{productId} {
+        allow read: if true;
+        // Stok düşümü yalnızca sunucu (checkoutCart Admin SDK) veya yetkili personel tarafından yapılır;
+        // müşterilerin doğrudan Firestore üzerinden stoğu sıfırlaması (DoS) engellenir.
+        allow create, update, delete: if isStaffOrAdmin();
+      }
+    }
+
+    // Alışveriş Fişleri: Müşteriler sadece kendi fişlerini görebilir, admin/staff hepsini görebilir
+    match /receipts/{receiptId} {
+      allow read: if isAuthenticated() && (
+        resource.data.userId == request.auth.uid || 
+        isStaffOrAdmin()
+      );
+      // Fiş oluşturma: Müşterilerin sahte veya denetimsiz (auditStatus: 'none') fiş yazmasını
+      // önlemek için fişler YALNIZCA sunucu (Cloud Functions Admin SDK - checkoutCart) tarafından oluşturulabilir.
+      allow create: if false;
+      // Fiş güncelleme (denetim onayı / iade): Sadece personel veya admin yapabilir
+      allow update: if isStaffOrAdmin();
+      // Fiş silme: Müşterinin delil yok etmesini engellemek için SADECE ADMIN silebilir
+      allow delete: if isAdmin();
+    }
+
+    // Kullanıcı Profilleri ve Sadakat Puanları:
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isStaffOrAdmin();
+      // Kayıtta normal kullanıcı rolünü 'customer' olarak başlatmalıdır
+      allow create: if isAuthenticated() && (
+        (isOwner(userId) && request.resource.data.role == 'customer') ||
+        isAdmin()
+      );
+      // Yetki Yükseltme ve Bakiye Manipülasyonu Önleme:
+      // Kullanıcı kendi profilini güncellerken 'role', 'balance', 'loyaltyPoints' alanlarını ASLA doğrudan DEĞİŞTİREMEZ.
+      // Yalnızca profille ilgili güvenli whitelist alanlarını değiştirebilir. Finansal işlemler Cloud Function ile yapılır.
+      allow update: if (
+        isOwner(userId) && 
+        request.resource.data.role == resource.data.role &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'displayName', 'phoneNumber', 'photoUrl', 'fcmToken', 'preferences'
+        ])
+      ) || isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // İade Talepleri:
+    match /refund_requests/{requestId} {
+      allow read: if isAuthenticated() && (
+        resource.data.userId == request.auth.uid ||
+        isStaffOrAdmin()
+      );
+      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if isStaffOrAdmin();
+    }
+
+    // Ortak Alışveriş Sepetleri:
+    match /shared_carts/{cartId} {
+      allow read: if isAuthenticated() && (
+        request.auth.uid in resource.data.get('memberIds', []) ||
+        resource.data.get('creatorId', '') == request.auth.uid ||
+        resource.data.get('createdBy', '') == request.auth.uid ||
+        isStaffOrAdmin()
+      );
+      allow create: if isAuthenticated() && request.resource.data.creatorId == request.auth.uid;
+      // Yalnızca sepet üyesi, yaratıcısı veya yetkili personel güncelleyebilir;
+      // üyeler ödeme (payments), toplam tutar (totalAmount) veya stok düşüm bayrağını doğrudan değiştiremez.
+      allow update: if isAuthenticated() && (
+        (
+          (
+            request.auth.uid in resource.data.get('memberIds', []) ||
+            resource.data.get('creatorId', '') == request.auth.uid ||
+            resource.data.get('createdBy', '') == request.auth.uid
+          ) &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'payments', 'totalAmount', 'stockDeducted'
+          ])
+        ) ||
+        isStaffOrAdmin()
+      );
+      allow delete: if isAuthenticated() && (
+        resource.data.creatorId == request.auth.uid ||
+        isStaffOrAdmin()
+      );
+    }
+
+    // Ortak Alışveriş Listeleri (gerçek zamanlı, sepet/ödeme akışından bağımsız):
+    match /shared_lists/{listId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        request.resource.data.creatorId == request.auth.uid &&
+        request.auth.uid in request.resource.data.memberIds;
+      // Yalnızca liste üyesi, yaratıcısı veya yetkili personel güncelleyebilir
+      allow update: if isAuthenticated() && (
+        request.auth.uid in resource.data.memberIds ||
+        resource.data.creatorId == request.auth.uid ||
+        isStaffOrAdmin()
+      );
+      allow delete: if isAuthenticated() && (
+        resource.data.creatorId == request.auth.uid ||
+        isStaffOrAdmin()
+      );
+    }
+
+    // Tüketilen Turnike Geçiş Tokenları (Replay-Attack Koruması):
+    // Yalnızca Cloud Functions / Admin SDK oluşturabilir; istemci asla yazamaz.
+    match /consumed_gate_tokens/{nonce} {
+      allow read: if isStaffOrAdmin();
+      allow write: if false; // Yalnızca sunucu tarafı (Firebase Admin SDK / Cloud Functions)
+    }
+
+    // Operasyonel Denetim Günlüğü (Audit Log):
+    // Yalnızca yöneticiler inceleyebilir; tahrifatı önlemek için doğrudan istemci yazması YASAKTIR.
+    // Sadece sunucu tarafı Cloud Functions (Firebase Admin SDK) kayıt oluşturabilir.
+    match /audit_logs/{logId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // Sistem Ayarları & API Anahtarları:
+    // Hassas token ve HMAC anahtarlarını ifşa etmemek için yalnızca Admin erişebilir.
+    match /system/api_keys {
+      allow read, write: if isAdmin();
+    }
+
+    // Ödeme Sağlayıcı Gizli Anahtarları (Stripe Secret/Webhook, iyzico API/Secret, PayTR Key/Salt):
+    // İstemciden asla okunamaz veya yazılamaz; yalnızca Cloud Functions Admin SDK erişir.
+    match /system/payment_secrets {
+      allow read, write: if false;
+    }
+
+    // Ödeme Sağlayıcıları Genel Ayarları (aktiflik, mod, publishableKey, merchantId, Apple/Google Pay):
+    match /system/payment_gateways {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+    }
+
+    // Ödeme Oturumları: Sadece sunucu (Cloud Functions / Webhook) yazar; kullanıcı yalnızca kendi oturumunu okuyabilir.
+    match /payment_sessions/{sessionId} {
+      allow read: if isAuthenticated() && (
+        resource.data.uid == request.auth.uid ||
+        isAdmin()
+      );
+      allow write: if false;
+    }
+
+    // Mükerrer Kupon Koruması (used_coupons):
+    // Sadece Cloud Functions / Admin SDK yazabilir; kullanıcı kendi kaydını okuyabilir.
+    match /used_coupons/{docId} {
+      allow read: if isAuthenticated() && resource.data.uid == request.auth.uid;
+      allow write: if false; // Yalnızca sunucu tarafı (Firebase Admin SDK / Cloud Functions)
+    }
+
+    match /system/{document} {
+      allow read: if (document != 'api_keys' && document != 'payment_secrets') || isAdmin();
+      allow write: if document != 'payment_secrets' && isAdmin();
+    }
+  }
+}

@@ -1,0 +1,1078 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sims Office — Antigravity Swarm İzleyici</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #162033;
+      --panel-alt: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --green: #22c55e;
+      --cyan: #38bdf8;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --purple: #a78bfa;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: Inter, 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 12px 20px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .plumbob-logo {
+      width: 22px;
+      height: 28px;
+      background: linear-gradient(135deg, #4ade80, #16a34a);
+      clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
+      box-shadow: 0 0 18px rgba(74, 222, 128, 0.5);
+      flex-shrink: 0;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .brand .subtitle {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    select, button {
+      background: var(--panel-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 11px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    button:hover, select:hover {
+      border-color: #64748b;
+    }
+
+    .conn-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      background: rgba(34, 197, 94, 0.14);
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      color: #86efac;
+    }
+
+    .conn-pill.offline {
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(239, 68, 68, 0.35);
+      color: #fca5a5;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    main {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 370px;
+      gap: 16px;
+      padding: 16px;
+      flex: 1;
+      min-height: 0;
+    }
+
+    @media (max-width: 1080px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .stage-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-height: 580px;
+    }
+
+    .stage-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .legend {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .legend-gem {
+      width: 10px;
+      height: 13px;
+      clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
+      display: inline-block;
+    }
+
+    .canvas-wrap {
+      position: relative;
+      flex: 1;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid #263248;
+      background: #0b1220;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    canvas {
+      width: 100%;
+      height: 100%;
+      max-height: 660px;
+      display: block;
+      image-rendering: pixelated;
+      cursor: pointer;
+    }
+
+    .inspector-bar {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-height: 0;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .card h2 {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 700;
+      color: #e2e8f0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .roster-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 210px;
+      overflow-y: auto;
+    }
+
+    .roster-item {
+      background: var(--panel-alt);
+      border: 1px solid transparent;
+      border-radius: 9px;
+      padding: 8px 10px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .roster-item.selected {
+      border-color: var(--cyan);
+      background: rgba(56, 189, 248, 0.08);
+    }
+
+    .roster-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .badge {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      text-transform: uppercase;
+    }
+
+    .badge.working { background: rgba(34, 197, 94, 0.2); color: #4ade80; }
+    .badge.waiting { background: rgba(56, 189, 248, 0.2); color: #7dd3fc; }
+    .badge.stopped { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; }
+    .badge.killed { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+
+    .roster-sub {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .board-feed {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 310px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+
+    .msg-item {
+      background: var(--panel-alt);
+      border-left: 3px solid var(--purple);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 11.5px;
+      line-height: 1.45;
+    }
+
+    .msg-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 4px;
+      font-weight: 700;
+      color: #cbd5e1;
+      font-size: 11px;
+    }
+
+    .msg-body {
+      color: #e2e8f0;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .threads-box {
+      font-size: 11.5px;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .thread-pill {
+      background: var(--panel-alt);
+      border-radius: 8px;
+      padding: 7px 9px;
+      border: 1px solid #263248;
+    }
+
+    .thread-pill strong {
+      color: var(--text);
+      display: block;
+      margin-bottom: 2px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="plumbob-logo"></div>
+      <div>
+        <h1 id="swarmTitle">Sims Office — Swarm İzleyici</h1>
+        <div class="subtitle" id="swarmGoal">Canlı swarm durumu yükleniyor...</div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <select id="swarmSelect" title="Swarm seç"></select>
+      <button id="replayBtn" type="button">Son Mesajları Canlandır</button>
+      <button id="pauseBtn" type="button">Duraklat</button>
+      <div id="connPill" class="conn-pill offline">
+        <span class="dot"></span>
+        <span id="connText">Bağlanıyor...</span>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="stage-card">
+      <div class="stage-toolbar">
+        <div class="legend">
+          <span class="legend-item"><span class="legend-gem" style="background:#22c55e"></span> Çalışıyor (Masada)</span>
+          <span class="legend-item"><span class="legend-gem" style="background:#38bdf8"></span> Bekliyor (Dinlenme / Kahve)</span>
+          <span class="legend-item"><span class="legend-gem" style="background:#94a3b8"></span> Durduruldu</span>
+          <span class="legend-item"><span class="legend-gem" style="background:#ef4444"></span> Sonlandırıldı</span>
+        </div>
+        <div id="lastUpdateText">Son güncelleme: —</div>
+      </div>
+
+      <div class="canvas-wrap">
+        <canvas id="officeCanvas" width="960" height="580"></canvas>
+      </div>
+
+      <div class="inspector-bar" id="inspectorBar">
+        <div><strong>İpucu:</strong> Masadaki veya kahve köşesindeki bir ajana tıklayarak görevini ve son mesajını inceleyin.</div>
+        <div id="inspectorMeta"></div>
+      </div>
+    </section>
+
+    <aside class="sidebar">
+      <div class="card">
+        <h2>Ekip Kadrosu <span id="memberCountBadge" style="color:var(--muted);font-weight:500;">0 ajan</span></h2>
+        <div class="roster-list" id="rosterList"></div>
+      </div>
+
+      <div class="card">
+        <h2>İş Akışı Grupları</h2>
+        <div class="threads-box" id="threadsBox"></div>
+      </div>
+
+      <div class="card" style="flex:1; min-height:0;">
+        <h2>Canlı Pano <span id="boardCountBadge" style="color:var(--muted);font-weight:500;">0 mesaj</span></h2>
+        <div class="board-feed" id="boardFeed"></div>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    const canvas = document.getElementById('officeCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const AVATAR_STYLES = {
+      'coordinator':      { hair: '#f59e0b', shirt: '#7c3aed', pants: '#1e293b', skin: '#f6c7a5', badge: 'COORD' },
+      'mobile-ui':        { hair: '#1e293b', shirt: '#0284c7', pants: '#334155', skin: '#f1c29b', badge: 'FLUTTER' },
+      'admin-web':        { hair: '#7c2d12', shirt: '#059669', pants: '#1e293b', skin: '#f7d2b5', badge: 'REACT' },
+      'backend-security': { hair: '#0f172a', shirt: '#dc2626', pants: '#1e293b', skin: '#e8b691', badge: 'SEC' },
+      'verifier':         { hair: '#475569', shirt: '#d97706', pants: '#1e293b', skin: '#f5cba7', badge: 'QA' },
+      'monitor':          { hair: '#312e81', shirt: '#0d9488', pants: '#1e293b', skin: '#f1c29b', badge: 'WATCH' },
+    };
+
+    const DESK_SLOTS = [
+      { x: 155, y: 155, label: 'Koordinasyon Masası' },
+      { x: 375, y: 155, label: 'Mobil İstasyon' },
+      { x: 595, y: 155, label: 'Admin Web İstasyonu' },
+      { x: 155, y: 315, label: 'Güvenlik Masası' },
+      { x: 375, y: 315, label: 'Doğrulama İstasyonu' },
+      { x: 595, y: 315, label: 'İzleme Konsolu' },
+      { x: 155, y: 455, label: 'Ek Masa 1' },
+      { x: 375, y: 455, label: 'Ek Masa 2' },
+    ];
+
+    const LOUNGE_SPOTS = [
+      { x: 790, y: 155 },
+      { x: 875, y: 195 },
+      { x: 785, y: 270 },
+      { x: 870, y: 315 },
+      { x: 795, y: 405 },
+      { x: 870, y: 455 },
+      { x: 715, y: 465 },
+      { x: 640, y: 470 },
+    ];
+
+    let currentState = null;
+    let selectedAgent = null;
+    let paused = false;
+    let eventSource = null;
+    let lastSeenSeq = 0;
+
+    const actors = new Map();
+    const flyingPackets = [];
+    const codeParticles = [];
+
+    function hashColor(name) {
+      let h = 0;
+      for (let i = 0; i < name.length; i += 1) {
+        h = (h * 31 + name.charCodeAt(i)) >>> 0;
+      }
+      const shirts = ['#2563eb', '#16a34a', '#db2777', '#ea580c', '#0891b2', '#9333ea'];
+      return {
+        hair: '#1f2937',
+        shirt: shirts[h % shirts.length],
+        pants: '#1e293b',
+        skin: '#f4c7a1',
+        badge: name.slice(0, 6).toUpperCase(),
+      };
+    }
+
+    function getStyle(name) {
+      return AVATAR_STYLES[name] || hashColor(name);
+    }
+
+    function syncActors(state) {
+      if (!state || !Array.isArray(state.members)) return;
+      const seen = new Set();
+
+      state.members.forEach((m, index) => {
+        seen.add(m.name);
+        const desk = DESK_SLOTS[index % DESK_SLOTS.length];
+        const lounge = LOUNGE_SPOTS[index % LOUNGE_SPOTS.length];
+        const target = m.status === 'working'
+          ? { x: desk.x, y: desk.y + 34 }
+          : m.status === 'waiting'
+            ? { x: lounge.x, y: lounge.y }
+            : { x: desk.x, y: desk.y + 34 };
+
+        if (!actors.has(m.name)) {
+          actors.set(m.name, {
+            name: m.name,
+            x: target.x,
+            y: target.y,
+            tx: target.x,
+            ty: target.y,
+            deskIndex: index % DESK_SLOTS.length,
+            bubbleText: '',
+            bubbleUntil: 0,
+            bobOffset: Math.random() * Math.PI * 2,
+            member: m,
+          });
+        } else {
+          const a = actors.get(m.name);
+          a.tx = target.x;
+          a.ty = target.y;
+          a.deskIndex = index % DESK_SLOTS.length;
+          a.member = m;
+        }
+      });
+
+      for (const name of actors.keys()) {
+        if (!seen.has(name)) actors.delete(name);
+      }
+
+      // Check new board messages to show speech bubbles & flying packets.
+      const board = state.board || [];
+      if (lastSeenSeq === 0 && board.length > 0) {
+        lastSeenSeq = board[board.length - 1].seq;
+        // Show the very latest message briefly on load.
+        const latest = board[board.length - 1];
+        triggerMessageAnimation(latest);
+      } else {
+        for (const msg of board) {
+          if (msg.seq > lastSeenSeq) {
+            triggerMessageAnimation(msg);
+            lastSeenSeq = msg.seq;
+          }
+        }
+      }
+    }
+
+    function triggerMessageAnimation(msg) {
+      if (!msg || !msg.agent) return;
+      const sender = actors.get(msg.agent);
+      if (sender) {
+        const clean = String(msg.text || '').replace(/\s+/g, ' ').trim();
+        sender.bubbleText = clean.length > 52 ? clean.slice(0, 52) + '...' : clean;
+        sender.bubbleUntil = performance.now() + 7500;
+      }
+
+      // Parse @mentions to send message envelopes across the room.
+      const matches = String(msg.text || '').match(/@([a-z0-9_-]+)/gi) || [];
+      for (const rawMention of matches) {
+        const targetName = rawMention.slice(1).toLowerCase();
+        const receiver = actors.get(targetName);
+        if (sender && receiver && sender !== receiver) {
+          flyingPackets.push({
+            sx: sender.x,
+            sy: sender.y - 24,
+            ex: receiver.x,
+            ey: receiver.y - 24,
+            progress: 0,
+            label: msg.kind === 'brief' ? 'GÖREV' : 'MESAJ',
+          });
+        }
+      }
+    }
+
+    function drawFloorAndRooms() {
+      // Base room floor
+      ctx.fillStyle = '#121c2e';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Office tile grid (left main workspace)
+      for (let gx = 24; gx < 690; gx += 32) {
+        for (let gy = 24; gy < 556; gy += 32) {
+          ctx.fillStyle = ((gx + gy) / 32) % 2 === 0 ? '#18243a' : '#152034';
+          ctx.fillRect(gx, gy, 32, 32);
+        }
+      }
+
+      // Lounge warm wood floor (right zone)
+      for (let gx = 700; gx < 936; gx += 32) {
+        for (let gy = 24; gy < 556; gy += 16) {
+          ctx.fillStyle = ((gx / 32 + gy / 16) % 2 === 0) ? '#272026' : '#2d252b';
+          ctx.fillRect(gx, gy, 32, 16);
+        }
+      }
+
+      // Room divider wall & doorway
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(694, 24, 6, 210);
+      ctx.fillRect(694, 335, 6, 221);
+
+      // Outer walls
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(24, 24, 912, 532);
+
+      // Room labels
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.55)';
+      ctx.font = 'bold 11px Inter, sans-serif';
+      ctx.fillText('ÇALIŞMA ALANI (WORKSTATIONS)', 40, 46);
+      ctx.fillText('DİNLENME & KAHVE KÖŞESİ', 722, 46);
+
+      // Whiteboard on top wall
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(280, 28, 180, 22);
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(280, 28, 180, 22);
+      ctx.fillStyle = '#1e293b';
+      ctx.font = 'bold 10px monospace';
+      ctx.fillText('SCAN & GO SPRINT BOARD', 298, 43);
+
+      // Coffee machine + sofa in lounge
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(860, 66, 54, 34);
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(866, 72, 14, 18);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(888, 76, 18, 14);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '9px sans-serif';
+      ctx.fillText('KAHVE', 868, 112);
+
+      // Lounge Sofa
+      ctx.fillStyle = '#7c2d12';
+      ctx.fillRect(732, 74, 92, 34);
+      ctx.fillStyle = '#9a3412';
+      ctx.fillRect(738, 82, 80, 22);
+
+      // Potted plants
+      drawPlant(52, 74);
+      drawPlant(655, 74);
+      drawPlant(908, 524);
+      drawPlant(52, 524);
+    }
+
+    function drawPlant(x, y) {
+      ctx.fillStyle = '#9a3412';
+      ctx.fillRect(x - 8, y, 16, 14);
+      ctx.fillStyle = '#15803d';
+      ctx.beginPath();
+      ctx.arc(x, y - 4, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#22c55e';
+      ctx.beginPath();
+      ctx.arc(x - 4, y - 8, 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function drawDesk(slot, member) {
+      const isWorking = member && member.status === 'working';
+      // Desk shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.32)';
+      ctx.fillRect(slot.x - 56, slot.y - 14, 112, 42);
+
+      // Desk wood surface
+      ctx.fillStyle = '#644632';
+      ctx.fillRect(slot.x - 54, slot.y - 18, 108, 36);
+      ctx.fillStyle = '#7c5840';
+      ctx.fillRect(slot.x - 50, slot.y - 15, 100, 28);
+
+      // Monitor
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(slot.x - 24, slot.y - 26, 48, 22);
+      ctx.fillStyle = isWorking ? '#38bdf8' : '#1e293b';
+      ctx.fillRect(slot.x - 21, slot.y - 23, 42, 16);
+
+      if (isWorking) {
+        // Animated code lines on screen
+        const t = Math.floor(performance.now() / 220);
+        ctx.fillStyle = '#bae6fd';
+        for (let r = 0; r < 3; r += 1) {
+          const w = 14 + ((t + r * 7) % 20);
+          ctx.fillRect(slot.x - 18, slot.y - 20 + r * 4, w, 2);
+        }
+      }
+
+      // Keyboard
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(slot.x - 16, slot.y + 1, 32, 6);
+
+      // Chair
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(slot.x - 14, slot.y + 22, 28, 18);
+
+      // Nameplate on desk
+      if (member) {
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        ctx.fillRect(slot.x - 48, slot.y - 42, 96, 13);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = 'bold 9.5px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(member.name, slot.x, slot.y - 32);
+        ctx.textAlign = 'left';
+      }
+    }
+
+    function drawPlumbob(x, y, status, now) {
+      const floatY = Math.sin(now / 280) * 3;
+      const py = y + floatY;
+      let fill = '#22c55e';
+      let glow = 'rgba(34, 197, 94, 0.45)';
+      if (status === 'waiting') {
+        fill = '#38bdf8';
+        glow = 'rgba(56, 189, 248, 0.35)';
+      } else if (status === 'stopped') {
+        fill = '#94a3b8';
+        glow = 'rgba(148, 163, 184, 0.25)';
+      } else if (status === 'killed') {
+        fill = '#ef4444';
+        glow = 'rgba(239, 68, 68, 0.35)';
+      }
+
+      ctx.save();
+      ctx.shadowColor = glow;
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.moveTo(x, py - 11);
+      ctx.lineTo(x + 7, py);
+      ctx.lineTo(x, py + 11);
+      ctx.lineTo(x - 7, py);
+      ctx.closePath();
+      ctx.fill();
+
+      // Facet highlight
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.beginPath();
+      ctx.moveTo(x, py - 11);
+      ctx.lineTo(x + 7, py);
+      ctx.lineTo(x, py);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawAgent(actor, now) {
+      const style = getStyle(actor.name);
+      const status = actor.member.status;
+      const isSelected = selectedAgent === actor.name;
+      const isWorking = status === 'working';
+      const bob = isWorking
+        ? Math.sin(now / 110 + actor.bobOffset) * 1.6
+        : Math.sin(now / 450 + actor.bobOffset) * 1.2;
+
+      const x = Math.round(actor.x);
+      const y = Math.round(actor.y + bob);
+
+      // Selection ring
+      if (isSelected) {
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(x, y + 14, 18, 8, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.beginPath();
+      ctx.ellipse(x, y + 14, 12, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (status === 'killed') ctx.globalAlpha = 0.45;
+
+      // Legs
+      ctx.fillStyle = style.pants;
+      ctx.fillRect(x - 7, y + 3, 5, 10);
+      ctx.fillRect(x + 2, y + 3, 5, 10);
+
+      // Torso
+      ctx.fillStyle = style.shirt;
+      ctx.fillRect(x - 9, y - 10, 18, 14);
+
+      // Arms (typing wiggle when working)
+      const armWave = isWorking ? Math.sin(now / 70 + actor.bobOffset) * 3 : 0;
+      ctx.fillStyle = style.shirt;
+      ctx.fillRect(x - 13, y - 9 + armWave, 4, 10);
+      ctx.fillRect(x + 9, y - 9 - armWave, 4, 10);
+
+      // Head
+      ctx.fillStyle = style.skin;
+      ctx.fillRect(x - 8, y - 24, 16, 14);
+
+      // Hair
+      ctx.fillStyle = style.hair;
+      ctx.fillRect(x - 9, y - 26, 18, 5);
+      ctx.fillRect(x - 9, y - 22, 3, 5);
+
+      // Eyes
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(x - 4, y - 18, 2, 2);
+      ctx.fillRect(x + 2, y - 18, 2, 2);
+
+      ctx.globalAlpha = 1;
+
+      // Sims Plumbob above head
+      drawPlumbob(x, y - 42, status, now);
+
+      // Coffee cup or Zzz indicator when waiting
+      if (status === 'waiting') {
+        ctx.fillStyle = '#7dd3fc';
+        ctx.font = 'bold 10px monospace';
+        const floatZ = Math.sin(now / 500 + actor.bobOffset) * 3;
+        ctx.fillText('Zzz', x + 13, y - 24 + floatZ);
+      }
+
+      // Agent name tag pill
+      ctx.font = 'bold 10.5px Inter, sans-serif';
+      const labelW = ctx.measureText(actor.name).width + 12;
+      ctx.fillStyle = isSelected ? '#0284c7' : 'rgba(15, 23, 42, 0.88)';
+      ctx.fillRect(x - labelW / 2, y + 18, labelW, 15);
+      ctx.fillStyle = '#f8fafc';
+      ctx.textAlign = 'center';
+      ctx.fillText(actor.name, x, y + 29);
+      ctx.textAlign = 'left';
+
+      // Speech bubble
+      if (actor.bubbleText && now < actor.bubbleUntil) {
+        ctx.font = '11px Inter, sans-serif';
+        const textW = Math.min(230, ctx.measureText(actor.bubbleText).width + 16);
+        const bx = Math.max(28, Math.min(canvas.width - textW - 28, x - textW / 2));
+        const by = y - 82;
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(bx, by, textW, 24);
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(bx, by, textW, 24);
+
+        ctx.fillStyle = '#0f172a';
+        ctx.fillText(actor.bubbleText, bx + 8, by + 16, textW - 16);
+      }
+    }
+
+    function stepSimulation(now) {
+      for (const actor of actors.values()) {
+        const dx = actor.tx - actor.x;
+        const dy = actor.ty - actor.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 1.2) {
+          const speed = Math.min(dist, 2.4);
+          actor.x += (dx / dist) * speed;
+          actor.y += (dy / dist) * speed;
+        } else {
+          actor.x = actor.tx;
+          actor.y = actor.ty;
+        }
+
+        if (actor.member.status === 'working' && Math.random() < 0.06) {
+          codeParticles.push({
+            x: actor.x + (Math.random() * 14 - 7),
+            y: actor.y - 26,
+            vy: -0.5 - Math.random() * 0.5,
+            alpha: 1,
+            char: ['{}', '</>', '01', '✓'][Math.floor(Math.random() * 4)],
+          });
+        }
+      }
+
+      for (let i = flyingPackets.length - 1; i >= 0; i -= 1) {
+        flyingPackets[i].progress += 0.018;
+        if (flyingPackets[i].progress >= 1) flyingPackets.splice(i, 1);
+      }
+
+      for (let i = codeParticles.length - 1; i >= 0; i -= 1) {
+        const p = codeParticles[i];
+        p.y += p.vy;
+        p.alpha -= 0.018;
+        if (p.alpha <= 0) codeParticles.splice(i, 1);
+      }
+    }
+
+    function renderLoop(now) {
+      if (!paused) stepSimulation(now);
+
+      drawFloorAndRooms();
+
+      // Draw desks mapped to members
+      const memberList = (currentState && currentState.members) || [];
+      DESK_SLOTS.forEach((slot, idx) => {
+        drawDesk(slot, memberList[idx] || null);
+      });
+
+      // Draw agents sorted by Y for depth
+      const sortedActors = Array.from(actors.values()).sort((a, b) => a.y - b.y);
+      for (const actor of sortedActors) {
+        drawAgent(actor, now);
+      }
+
+      // Draw code particles
+      for (const p of codeParticles) {
+        ctx.fillStyle = `rgba(74, 222, 128, ${p.alpha.toFixed(2)})`;
+        ctx.font = 'bold 10px monospace';
+        ctx.fillText(p.char, p.x, p.y);
+      }
+
+      // Draw flying @mention packets
+      for (const pkt of flyingPackets) {
+        const px = pkt.sx + (pkt.ex - pkt.sx) * pkt.progress;
+        const py = pkt.sy + (pkt.ey - pkt.sy) * pkt.progress - Math.sin(pkt.progress * Math.PI) * 35;
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(px - 10, py - 7, 20, 14);
+        ctx.strokeStyle = '#78350f';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(px - 10, py - 7, 20, 14);
+      }
+
+      requestAnimationFrame(renderLoop);
+    }
+
+    function renderSidebar(state) {
+      document.getElementById('swarmTitle').textContent = state.title || 'Sims Office — Swarm İzleyici';
+      document.getElementById('swarmGoal').textContent =
+        (state.plan && state.plan.goal && state.plan.goal.line) || `Swarm ID: ${state.activeSwarmId}`;
+      document.getElementById('lastUpdateText').textContent =
+        'Son güncelleme: ' + new Date(state.timestamp).toLocaleTimeString('tr-TR');
+
+      // Populate swarm dropdown
+      const select = document.getElementById('swarmSelect');
+      const available = state.availableSwarms || [];
+      if (select.options.length !== available.length) {
+        select.innerHTML = '';
+        for (const s of available) {
+          const opt = document.createElement('option');
+          opt.value = s.id;
+          opt.textContent = `${s.title} (${s.memberCount})`;
+          select.appendChild(opt);
+        }
+      }
+      select.value = state.activeSwarmId;
+
+      // Roster
+      const roster = document.getElementById('rosterList');
+      roster.innerHTML = '';
+      document.getElementById('memberCountBadge').textContent = `${state.members.length} ajan`;
+      for (const m of state.members) {
+        const item = document.createElement('div');
+        item.className = 'roster-item' + (selectedAgent === m.name ? ' selected' : '');
+        item.onclick = () => selectAgent(m.name);
+        const statusLabel = {
+          working: 'ÇALIŞIYOR',
+          waiting: 'BEKLİYOR',
+          stopped: 'DURDU',
+          killed: 'KAPANDI',
+        }[m.status] || m.status;
+        item.innerHTML = `
+          <div class="roster-top">
+            <span>@${escapeHtml(m.name)}</span>
+            <span class="badge ${m.status}">${statusLabel}</span>
+          </div>
+          <div class="roster-sub">${escapeHtml(m.task || m.model || m.role)}</div>
+        `;
+        roster.appendChild(item);
+      }
+
+      // Threads
+      const threadsBox = document.getElementById('threadsBox');
+      threadsBox.innerHTML = '';
+      const threads = (state.plan && state.plan.threads) || [];
+      if (threads.length === 0) {
+        threadsBox.textContent = 'Tanımlı iş grubu yok.';
+      } else {
+        for (const th of threads) {
+          const div = document.createElement('div');
+          div.className = 'thread-pill';
+          div.innerHTML = `<strong>${escapeHtml(th.title)}</strong><span>${escapeHtml(th.goal || '')}</span>`;
+          threadsBox.appendChild(div);
+        }
+      }
+
+      // Board feed (newest first)
+      const feed = document.getElementById('boardFeed');
+      feed.innerHTML = '';
+      const board = state.board || [];
+      document.getElementById('boardCountBadge').textContent = `${board.length} mesaj`;
+      for (let i = board.length - 1; i >= 0; i -= 1) {
+        const msg = board[i];
+        const card = document.createElement('div');
+        card.className = 'msg-item';
+        const shortText = String(msg.text || '').length > 280
+          ? String(msg.text).slice(0, 280) + '...'
+          : String(msg.text || '');
+        card.innerHTML = `
+          <div class="msg-head">
+            <span>#${msg.seq} @${escapeHtml(msg.agent)}</span>
+            <span>${escapeHtml(msg.time || '')}</span>
+          </div>
+          <div class="msg-body">${escapeHtml(shortText)}</div>
+        `;
+        feed.appendChild(card);
+      }
+
+      updateInspector();
+    }
+
+    function selectAgent(name) {
+      selectedAgent = name;
+      if (currentState) renderSidebar(currentState);
+    }
+
+    function updateInspector() {
+      const bar = document.getElementById('inspectorBar');
+      if (!currentState || !selectedAgent) return;
+      const m = currentState.members.find((x) => x.name === selectedAgent);
+      if (!m) return;
+      const lastText = m.lastMessage ? `#${m.lastMessage.seq}: ${m.lastMessage.text}` : 'Henüz pano mesajı yok.';
+      const clipped = lastText.length > 160 ? lastText.slice(0, 160) + '...' : lastText;
+      bar.innerHTML = `
+        <div><strong>@${escapeHtml(m.name)}</strong> (${escapeHtml(m.role)} • ${escapeHtml(m.model)}) — ${escapeHtml(m.task || 'Görev yok')}</div>
+        <div style="color:var(--muted)">${escapeHtml(clipped)}</div>
+      `;
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function connectStream(swarmId = '') {
+      if (eventSource) eventSource.close();
+      const qs = swarmId ? `?swarm=${encodeURIComponent(swarmId)}` : '';
+      eventSource = new EventSource(`/events${qs}`);
+      const pill = document.getElementById('connPill');
+      const text = document.getElementById('connText');
+
+      eventSource.onopen = () => {
+        pill.classList.remove('offline');
+        text.textContent = 'Canlı Bağlı';
+      };
+
+      eventSource.onerror = () => {
+        pill.classList.add('offline');
+        text.textContent = 'Yeniden bağlanıyor...';
+      };
+
+      eventSource.onmessage = (evt) => {
+        try {
+          const state = JSON.parse(evt.data);
+          currentState = state;
+          syncActors(state);
+          renderSidebar(state);
+        } catch {
+          // Ignore malformed event
+        }
+      };
+    }
+
+    canvas.addEventListener('click', (evt) => {
+      const rect = canvas.getBoundingClientRect();
+      const cx = ((evt.clientX - rect.left) / rect.width) * canvas.width;
+      const cy = ((evt.clientY - rect.top) / rect.height) * canvas.height;
+      let closest = null;
+      let minDist = 42;
+      for (const actor of actors.values()) {
+        const d = Math.hypot(actor.x - cx, (actor.y - 10) - cy);
+        if (d < minDist) {
+          minDist = d;
+          closest = actor.name;
+        }
+      }
+      if (closest) selectAgent(closest);
+    });
+
+    document.getElementById('swarmSelect').addEventListener('change', (evt) => {
+      lastSeenSeq = 0;
+      selectedAgent = null;
+      connectStream(evt.target.value);
+    });
+
+    document.getElementById('pauseBtn').addEventListener('click', (evt) => {
+      paused = !paused;
+      evt.target.textContent = paused ? 'Devam Et' : 'Duraklat';
+    });
+
+    document.getElementById('replayBtn').addEventListener('click', () => {
+      if (!currentState || !currentState.board) return;
+      const recent = currentState.board.slice(-5);
+      recent.forEach((msg, idx) => {
+        setTimeout(() => triggerMessageAnimation(msg), idx * 700);
+      });
+    });
+
+    connectStream();
+    requestAnimationFrame(renderLoop);
+  </script>
+</body>
+</html>

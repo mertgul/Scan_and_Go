@@ -1,0 +1,163 @@
+name: Scan & Go CI/CD Pipeline
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+env:
+  FLUTTER_VERSION: '3.27.0'
+
+jobs:
+  # ─────────────────────────────────────────────
+  # JOB 1: Statik Analiz ve Birim Testleri
+  # ─────────────────────────────────────────────
+  analyze_and_test:
+    name: 🔍 Analyze & Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@v4
+
+      - name: 🐦 Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: 📦 Install dependencies
+        run: flutter pub get
+
+      - name: 🔬 Flutter Analyze (Sıfır uyarı kontrolü)
+        run: flutter analyze --no-fatal-infos
+
+      - name: 🧪 Flutter Test (Birim ve Widget Testleri)
+        run: flutter test --reporter=expanded --coverage
+
+      - name: 📊 Upload Coverage Report
+        uses: codecov/codecov-action@v4
+        if: always()
+        with:
+          file: coverage/lcov.info
+          flags: unittests
+          fail_ci_if_error: false
+
+  # ─────────────────────────────────────────────
+  # JOB 2: Android AAB Build (sadece main branch)
+  # ─────────────────────────────────────────────
+  build_android:
+    name: 🤖 Android AAB Build
+    runs-on: ubuntu-latest
+    needs: analyze_and_test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    timeout-minutes: 30
+
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@v4
+
+      - name: 🐦 Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: ☕ Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 📦 Install dependencies
+        run: flutter pub get
+
+      - name: 🏗️ Build Android App Bundle (AAB)
+        run: flutter build appbundle --release --no-pub
+        # Not: Gerçek production'da burada keystore imzalama adımı eklenmelidir.
+        # KEYSTORE_FILE, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD secret olarak eklenmeli.
+
+      - name: 📤 Upload AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: scan-and-go-release-aab
+          path: build/app/outputs/bundle/release/app-release.aab
+          retention-days: 14
+
+  # ─────────────────────────────────────────────
+  # JOB 3: Firebase Hosting Web Panel Deploy
+  # ─────────────────────────────────────────────
+  deploy_web_panel:
+    name: 🌐 Deploy Web Admin Panel
+    runs-on: ubuntu-latest
+    needs: analyze_and_test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    timeout-minutes: 20
+
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@v4
+
+      - name: 🟢 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: admin_web/package-lock.json
+
+      - name: 📦 Install Admin Web dependencies
+        run: npm ci
+        working-directory: admin_web
+
+      - name: 🏗️ Build Admin Web Panel
+        run: npm run build
+        working-directory: admin_web
+
+      - name: 🚀 Deploy to Firebase Hosting
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          channelId: live
+          projectId: scan-and-go-project
+
+  # ─────────────────────────────────────────────
+  # JOB 4: PR Preview Deploy (Feature branch)
+  # ─────────────────────────────────────────────
+  preview_web_panel:
+    name: 👁️ PR Preview Deploy
+    runs-on: ubuntu-latest
+    needs: analyze_and_test
+    if: github.event_name == 'pull_request'
+    timeout-minutes: 15
+
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@v4
+
+      - name: 🟢 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: admin_web/package-lock.json
+
+      - name: 📦 Install Admin Web dependencies
+        run: npm ci
+        working-directory: admin_web
+
+      - name: 🏗️ Build Admin Web Panel (Preview)
+        run: npm run build
+        working-directory: admin_web
+
+      - name: 🔍 Deploy PR Preview Channel
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: scan-and-go-project
+        # Preview URL GitHub PR comment'e otomatik eklenir

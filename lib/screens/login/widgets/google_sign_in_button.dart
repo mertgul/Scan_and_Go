@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../widgets/app_cached_image.dart';
+import '../../../core/theme/app_colors.dart';
 import '../../../providers/localization_provider.dart';
 
 class GoogleSignInButton extends StatelessWidget {
@@ -19,14 +20,17 @@ class GoogleSignInButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ElevatedButton.icon(
-      style: ElevatedButton.styleFrom(
-        backgroundColor: isDark ? const Color(0xFF334155) : Colors.white,
-        foregroundColor: isDark ? Colors.white : Colors.grey.shade800,
-        padding: const EdgeInsets.symmetric(vertical: 14),
+    return OutlinedButton.icon(
+      style: OutlinedButton.styleFrom(
+        backgroundColor: isDark ? const Color(0xFF1C2541) : const Color(0xFFF6F7F4),
+        foregroundColor: isDark ? Colors.white : const Color(0xFF1E293B),
+        elevation: 0,
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 18),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: isDark ? Colors.transparent : Colors.grey.shade300),
+          borderRadius: BorderRadius.circular(28),
+        ),
+        side: BorderSide(
+          color: isDark ? AppColors.borderDark : const Color(0xFFE7EAE3),
         ),
       ),
       icon: AppCachedImage(
@@ -37,8 +41,10 @@ class GoogleSignInButton extends StatelessWidget {
         fallbackIcon: Icons.g_mobiledata,
       ),
       label: Text(
-        localization.isTurkish ? 'Google ile Giriş Yap' : 'Sign in with Google',
-        style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 14),
+        localization.isTurkish ? 'Google ile Devam Et' : 'Continue with Google',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: GoogleFonts.outfit(fontWeight: FontWeight.w600, fontSize: 14.5),
       ),
       onPressed: isLoggingIn ? null : onPressed,
     );

@@ -13,6 +13,8 @@ class LoginFormFields extends StatelessWidget {
   final TextEditingController passwordController;
   final LocalizationProvider localization;
   final bool isDark;
+  final Color accentColor;
+  final bool showForgotPassword;
   final VoidCallback onToggleObscure;
   final VoidCallback onSubmit;
 
@@ -25,38 +27,66 @@ class LoginFormFields extends StatelessWidget {
     required this.passwordController,
     required this.localization,
     required this.isDark,
+    this.accentColor = const Color(0xFF4D8A24),
+    this.showForgotPassword = true,
     required this.onToggleObscure,
     required this.onSubmit,
   });
 
-  InputDecoration _marketDecoration({
-    required String label,
+  InputDecoration _pillDecoration({
+    required String hint,
     required IconData icon,
     Widget? suffixIcon,
   }) {
-    final accent = MarketScreenPalettes.auth.accent;
+    final fillColor = isDark
+        ? MarketScreenPalettes.softInputBg(true)
+        : const Color(0xFFF3F4F0);
+    final hintColor = isDark
+        ? AppColors.textSecondaryDark
+        : const Color(0xFF8C9289);
+
     return InputDecoration(
-      labelText: label,
-      labelStyle: GoogleFonts.outfit(
-        fontSize: 13.5,
-        color: AppColors.textSecondary(isDark),
+      hintText: hint,
+      hintStyle: GoogleFonts.outfit(
+        fontSize: 14,
+        color: hintColor,
+        fontWeight: FontWeight.w400,
       ),
-      prefixIcon: Icon(icon, size: 20, color: accent),
-      suffixIcon: suffixIcon,
+      prefixIcon: Padding(
+        padding: const EdgeInsets.only(left: 18, right: 10),
+        child: Icon(icon, size: 20, color: hintColor),
+      ),
+      prefixIconConstraints: const BoxConstraints(minWidth: 48, minHeight: 24),
+      suffixIcon: suffixIcon != null
+          ? Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: suffixIcon,
+            )
+          : null,
       filled: true,
-      fillColor: MarketScreenPalettes.softInputBg(isDark),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+      fillColor: fillColor,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: MarketScreenPalettes.cardBorder(isDark)),
+        borderRadius: BorderRadius.circular(28),
+        borderSide: BorderSide.none,
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: MarketScreenPalettes.cardBorder(isDark)),
+        borderRadius: BorderRadius.circular(28),
+        borderSide: BorderSide(
+          color: isDark ? AppColors.borderDark : Colors.transparent,
+        ),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: accent, width: 1.5),
+        borderRadius: BorderRadius.circular(28),
+        borderSide: BorderSide(color: accentColor, width: 1.5),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(28),
+        borderSide: const BorderSide(color: AppColors.error, width: 1.2),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(28),
+        borderSide: const BorderSide(color: AppColors.error, width: 1.5),
       ),
     );
   }
@@ -66,30 +96,36 @@ class LoginFormFields extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (isSignUp) ...[
-          TextFormField(
-            controller: nameController,
-            keyboardType: TextInputType.name,
-            textInputAction: TextInputAction.next,
-            style: GoogleFonts.outfit(color: AppColors.textPrimary(isDark)),
-            decoration: _marketDecoration(
-              label: localization.isTurkish ? 'Ad Soyad' : 'Full Name',
-              icon: Icons.person_outline_rounded,
-            ),
-            validator: (val) => val == null || val.trim().isEmpty
-                ? localization.translate('required_field')
-                : null,
-          ),
-          const SizedBox(height: 14),
-        ],
+        AnimatedSize(
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+          child: isSignUp
+              ? Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: TextFormField(
+                    controller: nameController,
+                    keyboardType: TextInputType.name,
+                    textInputAction: TextInputAction.next,
+                    style: GoogleFonts.outfit(color: AppColors.textPrimary(isDark)),
+                    decoration: _pillDecoration(
+                      hint: localization.isTurkish ? 'Ad Soyad' : 'Full Name',
+                      icon: Icons.person_outline_rounded,
+                    ),
+                    validator: (val) => val == null || val.trim().isEmpty
+                        ? localization.translate('required_field')
+                        : null,
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
         TextFormField(
           controller: emailController,
           keyboardType: TextInputType.emailAddress,
           textInputAction: TextInputAction.next,
           style: GoogleFonts.outfit(color: AppColors.textPrimary(isDark)),
-          decoration: _marketDecoration(
-            label: localization.isTurkish ? 'E-posta' : 'Email Address',
-            icon: Icons.alternate_email_rounded,
+          decoration: _pillDecoration(
+            hint: localization.isTurkish ? 'E-posta' : 'Email Address',
+            icon: Icons.mail_outline_rounded,
           ),
           validator: (val) {
             if (val == null || val.trim().isEmpty) {
@@ -110,16 +146,16 @@ class LoginFormFields extends StatelessWidget {
           textInputAction: TextInputAction.done,
           onFieldSubmitted: (_) => onSubmit(),
           style: GoogleFonts.outfit(color: AppColors.textPrimary(isDark)),
-          decoration: _marketDecoration(
-            label: localization.translate('password'),
+          decoration: _pillDecoration(
+            hint: localization.translate('password'),
             icon: Icons.lock_outline_rounded,
             suffixIcon: IconButton(
               icon: Icon(
                 obscureText
-                    ? Icons.visibility_outlined
-                    : Icons.visibility_off_outlined,
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
                 size: 20,
-                color: AppColors.textSecondary(isDark),
+                color: isDark ? AppColors.textSecondaryDark : const Color(0xFF8C9289),
               ),
               onPressed: onToggleObscure,
             ),
@@ -136,7 +172,7 @@ class LoginFormFields extends StatelessWidget {
             return null;
           },
         ),
-        if (!isSignUp)
+        if (!isSignUp && showForgotPassword)
           Align(
             alignment: Alignment.centerRight,
             child: TextButton(
@@ -145,7 +181,7 @@ class LoginFormFields extends StatelessWidget {
                 localization.isTurkish ? 'Şifremi Unuttum' : 'Forgot Password?',
                 style: GoogleFonts.outfit(
                   fontSize: 13,
-                  color: MarketScreenPalettes.auth.accent,
+                  color: accentColor,
                   fontWeight: FontWeight.w600,
                 ),
               ),

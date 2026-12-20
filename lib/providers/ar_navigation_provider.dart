@@ -4,6 +4,7 @@ import 'package:vector_math/vector_math_64.dart';
 import '../services/ar_navigation_service.dart';
 import '../models/coupon.dart';
 import '../models/ar_node_3d.dart';
+import '../models/product.dart';
 import '../services/database_service.dart';
 import 'localization/localized_values.dart';
 
@@ -57,6 +58,7 @@ class ArNavigationProvider with ChangeNotifier {
   List<Point<int>> _currentPath = [];
   int _activePathIndex = 0;
   String? _currentTargetLabel;
+  Product? _targetProduct;
   String _navigationMessage = "";
   List<List<int>> _layout = [];
 
@@ -77,9 +79,10 @@ class ArNavigationProvider with ChangeNotifier {
   List<Point<int>> get currentPath => _currentPath;
   int get activePathIndex => _activePathIndex;
   String? get currentTargetLabel => _currentTargetLabel;
+  Product? get targetProduct => _targetProduct;
   String get navigationMessage => _navigationMessage;
   List<List<int>> get layout => _layout;
-  double get remainingDistance => (_currentPath.length - _activePathIndex) * 2.0;
+  double get remainingDistance => max(0.0, (_currentPath.length - 1 - _activePathIndex) * 2.0);
 
   /// Kullanıcının AR Kamera modu ile 2D Canvas simülasyonu arasında geçiş yapmasını sağlar.
   void toggleRenderMode() {
@@ -125,10 +128,17 @@ class ArNavigationProvider with ChangeNotifier {
   }
 
   /// Aktif alışveriş rotasını AR sağlayıcısına kaydeder.
-  void setPath(List<Point<int>> path, String? targetLabel, bool isTurkish, {List<List<int>>? layout}) {
+  void setPath(
+    List<Point<int>> path,
+    String? targetLabel,
+    bool isTurkish, {
+    List<List<int>>? layout,
+    Product? targetProduct,
+  }) {
     _layout = layout ?? [];
     _currentPath = _arService.projectPathTo3DSpace(path);
     _currentTargetLabel = targetLabel;
+    _targetProduct = targetProduct;
     _activePathIndex = 0;
 
     if (_isCalibrated && _userPosition != null) {
@@ -138,6 +148,50 @@ class ArNavigationProvider with ChangeNotifier {
     _regenerate3DNodes();
     _updateNavigationMessage(isTurkish);
     notifyListeners();
+  }
+
+  double _computeHeading(Point<int> from, Point<int> to) {
+    final dx = to.x - from.x;
+    final dy = to.y - from.y;
+    if (dx == 0 && dy == 0) return _userHeading;
+    final angle = atan2(dy.toDouble(), dx.toDouble()) * (180.0 / pi);
+    return (angle + 360.0) % 360.0;
+  }
+
+  /// Gerçek mağaza rotasının başlangıç noktasından anında kalibrasyon başlatır.
+  bool calibrateAtRouteStart(bool isTurkish) {
+    if (_currentPath.isEmpty) return false;
+    _userPosition = _currentPath.first;
+    _userHeading = _currentPath.length > 1
+        ? _computeHeading(_currentPath[0], _currentPath[1])
+        : 90.0;
+    _isCalibrated = true;
+    _activePathIndex = 0;
+    _hasObstacle = false;
+    _obstaclePosition = null;
+    _regenerate3DNodes();
+    _updateNavigationMessage(isTurkish);
+    notifyListeners();
+    return true;
+  }
+
+  /// Simülasyonda bir önceki adıma geri döner.
+  void stepBackward(bool isTurkish) {
+    if (!_isCalibrated || _currentPath.isEmpty) return;
+    _hasObstacle = false;
+    _obstaclePosition = null;
+    if (_activePathIndex > 0) {
+      _activePathIndex--;
+      _userPosition = _currentPath[_activePathIndex];
+      if (_activePathIndex < _currentPath.length - 1) {
+        _userHeading = _computeHeading(
+          _currentPath[_activePathIndex],
+          _currentPath[_activePathIndex + 1],
+        );
+      }
+      _updateNavigationMessage(isTurkish);
+      notifyListeners();
+    }
   }
 
   /// 3D Yön Okları, Reyon Tabelası ve Ödül Sandığını yeniden üretir.
@@ -335,25 +389,21 @@ class ArNavigationProvider with ChangeNotifier {
       return;
     }
 
-    // Bir sonraki adımın yönünü belirle
+    // Bir sonraki adımın yönünü kameranın mevcut bakış açısına göre belirle
     final current = _currentPath[_activePathIndex];
     final next = _currentPath[_activePathIndex + 1];
 
-    final dx = next.x - current.x;
-    final dy = next.y - current.y;
+    final targetAngle = _computeHeading(current, next);
+    final rel = ((targetAngle - _userHeading + 540.0) % 360.0) - 180.0;
 
-    if (dx.abs() > dy.abs()) {
-      if (dx > 0) {
-        _navigationMessage = _tr('ar_turn_right', isTurkish);
-      } else {
-        _navigationMessage = _tr('ar_turn_left', isTurkish);
-      }
+    if (rel.abs() <= 40.0) {
+      _navigationMessage = _tr('ar_go_straight', isTurkish);
+    } else if (rel > 40.0 && rel < 135.0) {
+      _navigationMessage = _tr('ar_turn_right', isTurkish);
+    } else if (rel < -40.0 && rel > -135.0) {
+      _navigationMessage = _tr('ar_turn_left', isTurkish);
     } else {
-      if (dy > 0) {
-        _navigationMessage = _tr('ar_go_straight', isTurkish);
-      } else {
-        _navigationMessage = _tr('ar_turn_around', isTurkish);
-      }
+      _navigationMessage = _tr('ar_turn_around', isTurkish);
     }
 
     if (_currentTargetLabel != null && _currentTargetLabel!.isNotEmpty) {

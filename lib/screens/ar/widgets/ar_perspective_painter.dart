@@ -2,9 +2,17 @@ import 'dart:math';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../models/product.dart';
 import 'ar_camera_projection.dart';
 import 'ar_particle_drawer.dart';
+import 'ar_shelf_drawer.dart';
 
+/// Birleşik AR Sahne Motoru:
+/// - Kamera aktifken (`isCameraActive == true`) canlı kamera görüntüsü üzerine
+///   oturtulmuş şeffaf AR zemin şeridi, hedef vurgusu ve ürün kartı çizer.
+/// - Simülasyon modunda (`isCameraActive == false`) modern, aydınlık mimari
+///   bir süpermarket koridoru (tavan LED'leri, cilalı zemin, çok katlı reyonlar,
+///   ürün paketleri ve fiyat şeritleri) üzerinde AR rotasını gösterir.
 class ArPerspectivePainter extends CustomPainter {
   final bool isCalibrated;
   final List<Point<int>> path;
@@ -20,6 +28,17 @@ class ArPerspectivePainter extends CustomPainter {
   final bool hasObstacle;
   final Point<int>? obstaclePos;
 
+  // Gelişmiş gerçek-veri & akıcı kamera alanları (geriye dönük opsiyonel)
+  final double? cameraX;
+  final double? cameraY;
+  final double horizonOffset;
+  final String? targetLabel;
+  final double? remainingDistance;
+  final Product? targetProduct;
+  final List<Product> shelfProducts;
+  final bool isCameraActive;
+  final bool isDarkMode;
+
   ArPerspectivePainter({
     required this.isCalibrated,
     required this.path,
@@ -34,191 +53,254 @@ class ArPerspectivePainter extends CustomPainter {
     this.chestPos,
     required this.hasObstacle,
     this.obstaclePos,
+    this.cameraX,
+    this.cameraY,
+    this.horizonOffset = 0.0,
+    this.targetLabel,
+    this.remainingDistance,
+    this.targetProduct,
+    this.shelfProducts = const [],
+    this.isCameraActive = false,
+    this.isDarkMode = false,
   });
+
+  double get _effectiveX => cameraX ?? (userPos?.x.toDouble() ?? 0.0);
+  double get _effectiveY => cameraY ?? (userPos?.y.toDouble() ?? 0.0);
+  bool get _hasOrigin => (cameraX != null && cameraY != null) || userPos != null;
 
   @override
   void paint(Canvas canvas, Size size) {
     final double width = size.width;
     final double height = size.height;
-    final double bobbing = (isCalibrated && isMoving) ? sin(pulseValue * 2 * pi) * 4.0 : 0.0;
-    final double horizonY = height * 0.42 + bobbing;
+    final double bobbing = (isCalibrated && isMoving) ? sin(pulseValue * 4 * pi) * 3.0 : 0.0;
+    final double horizonY = (height * 0.43 + horizonOffset + bobbing).clamp(height * 0.22, height * 0.65);
 
-    // Tek bir kamera modeli kullanılır; zemin, reyon, yol ve nesneler aynı
-    // perspektifi paylaşır. Böylece hiçbir katman diğerinden kopuk görünmez.
     final projection = ArCameraProjection(
       width: width,
       height: height,
       userPos: userPos,
+      cameraX: cameraX,
+      cameraY: cameraY,
       headingDegrees: userHeading,
       horizonY: horizonY,
     );
 
-    _drawSkyBackground(canvas, size, horizonY, projection.centerX);
-    _drawFloor(canvas, size, projection);
-
-    if (isCalibrated && userPos != null) {
-      ArParticleDrawer.draw(canvas, pulseValue, projection.project);
+    if (!isCameraActive) {
+      _drawStoreCeiling(canvas, size, projection);
+      _drawStoreFloor(canvas, size, projection);
     }
 
-    if (isCalibrated && userPos != null && layout.isNotEmpty) {
+    if (isCalibrated && _hasOrigin && layout.isNotEmpty) {
       _drawShelves(canvas, projection);
     }
 
-    if (isCalibrated && userPos != null && path.isNotEmpty && activeIndex < path.length) {
+    if (isCalibrated && _hasOrigin && path.isNotEmpty && activeIndex < path.length) {
       _drawFloorPath(canvas, size, projection);
     }
 
-    if (isCalibrated && userPos != null && hasChest && chestPos != null) {
+    if (isCalibrated && _hasOrigin && isCameraActive) {
+      ArParticleDrawer.draw(canvas, pulseValue, projection.project);
+    }
+
+    if (isCalibrated && _hasOrigin && hasChest && chestPos != null) {
       _drawChest(canvas, projection);
     }
 
-    if (isCalibrated && userPos != null && hasObstacle && obstaclePos != null) {
+    if (isCalibrated && _hasOrigin && hasObstacle && obstaclePos != null) {
       _drawObstacle(canvas, projection);
     }
   }
 
-  // ── GÖKYÜZÜ / ARKA PLAN ────────────────────────────────────────────────────
-  void _drawSkyBackground(Canvas canvas, Size size, double horizonY, double centerX) {
-    final skyPaint = Paint()
-      ..shader = ui.Gradient.linear(
-        Offset(centerX, 0),
-        Offset(centerX, horizonY),
-        [
-          const Color(0xFF000814),
-          const Color(0xFF001233),
-          const Color(0xFF023E8A).withValues(alpha: 0.5),
-        ],
-        [0.0, 0.6, 1.0],
-      );
-    canvas.drawRect(Rect.fromLTWH(0, 0, size.width, horizonY), skyPaint);
+  // ── SÜPERMARKET TAVANI & LED AYDINLATMA ──────────────────────────────────
+  void _drawStoreCeiling(Canvas canvas, Size size, ArCameraProjection projection) {
+    final List<Color> ceilingColors = isDarkMode
+        ? [const Color(0xFF0F172A), const Color(0xFF1E293B), const Color(0xFF283548)]
+        : [const Color(0xFFE2E8F0), const Color(0xFFF1F5F9), const Color(0xFFF8FAFC)];
 
-    final horizonPaint = Paint()
-      ..shader = ui.Gradient.linear(
-        Offset(0, horizonY),
-        Offset(size.width, horizonY),
-        [
-          Colors.transparent,
-          Colors.tealAccent.withValues(alpha: 0.6),
-          Colors.cyanAccent.withValues(alpha: 0.8),
-          Colors.tealAccent.withValues(alpha: 0.6),
-          Colors.transparent,
-        ],
-        [0.0, 0.2, 0.5, 0.8, 1.0],
-      )
-      ..strokeWidth = 2.0
-      ..style = PaintingStyle.stroke;
-    canvas.drawLine(Offset(0, horizonY), Offset(size.width, horizonY), horizonPaint);
-  }
-
-  // ── ZEMİN PERSPEKTİF IZGARASI ──────────────────────────────────────────────
-  void _drawFloor(Canvas canvas, Size size, ArCameraProjection projection) {
-    final floorPaint = Paint()
-      ..shader = ui.Gradient.linear(
-        Offset(projection.centerX, projection.horizonY),
-        Offset(projection.centerX, size.height),
-        [
-          const Color(0xFF001233).withValues(alpha: 0.85),
-          const Color(0xFF000814),
-        ],
-      );
     canvas.drawRect(
-      Rect.fromLTRB(0, projection.horizonY, size.width, size.height),
-      floorPaint,
+      Rect.fromLTWH(0, 0, size.width, projection.horizonY),
+      Paint()
+        ..shader = ui.Gradient.linear(
+          Offset(projection.centerX, 0),
+          Offset(projection.centerX, projection.horizonY),
+          ceilingColors,
+          const [0.0, 0.55, 1.0],
+        ),
     );
 
+    // Ufuk noktasına uzanan tavan LED armatür şeritleri
     canvas.save();
-    canvas.clipRect(Rect.fromLTRB(0, projection.horizonY, size.width, size.height));
+    canvas.clipRect(Rect.fromLTWH(0, 0, size.width, projection.horizonY));
+    const double ceilingZ = 2.05;
+    for (final laneX in [-1.5, 0.0, 1.5]) {
+      for (double depth = 0.8; depth <= 11.0; depth += 2.2) {
+        final nearL = projection.project(laneX - 0.14, depth, ceilingZ);
+        final nearR = projection.project(laneX + 0.14, depth, ceilingZ);
+        final farR = projection.project(laneX + 0.14, depth + 1.1, ceilingZ);
+        final farL = projection.project(laneX - 0.14, depth + 1.1, ceilingZ);
+        if (nearL == null || nearR == null || farR == null || farL == null) continue;
 
-    final gridPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.7;
-
-    // Kameraya göre sabit yanal ofsetlerde uzanan boyuna çizgiler.
-    // Hepsi ufuktaki aynı kaçış noktasına yaklaşır.
-    for (double lx = -8; lx <= 8; lx += 1.0) {
-      final Offset? near = projection.project(lx, 0.65, 0);
-      final Offset? far = projection.project(lx, 30, 0);
-      if (near == null || far == null) continue;
-      final bool isCenter = lx.abs() < 0.01;
-      gridPaint.color = Colors.tealAccent.withValues(alpha: isCenter ? 0.20 : 0.10);
-      canvas.drawLine(far, near, gridPaint);
+        final double fade = ((12.0 - depth) / 12.0).clamp(0.15, 0.9);
+        final quad = _makePath([nearL, nearR, farR, farL]);
+        canvas.drawPath(
+          quad,
+          Paint()
+            ..color = (isDarkMode ? const Color(0xFFE0F2FE) : Colors.white)
+                .withValues(alpha: (isDarkMode ? 0.55 : 0.92) * fade),
+        );
+      }
     }
-
-    // Zeminde eşit aralıklı enine çizgiler. Perspektif nedeniyle ufka
-    // yaklaştıkça sıklaşır, yakında seyrekleşir.
-    for (int i = 1; i <= 32; i++) {
-      final double depth = i * 0.5;
-      final Offset? center = projection.project(0, depth, 0);
-      if (center == null || center.dy > size.height + 2) continue;
-      final double halfWidth = projection.widthAtDepth(depth, 9.0);
-      final double alpha = (0.18 / (1 + depth * 0.25)).clamp(0.03, 0.18);
-      gridPaint.color = Colors.teal.withValues(alpha: alpha);
-      canvas.drawLine(
-        Offset(projection.centerX - halfWidth, center.dy),
-        Offset(projection.centerX + halfWidth, center.dy),
-        gridPaint,
-      );
-    }
-
     canvas.restore();
 
-    // Yol koridoru boyunca hafif ışıma.
+    // Ufuk çizgisi derinlik sisi (süpermarket koridoru sonu)
+    canvas.drawRect(
+      Rect.fromLTWH(0, projection.horizonY - 24, size.width, 48),
+      Paint()
+        ..shader = ui.Gradient.linear(
+          Offset(projection.centerX, projection.horizonY - 24),
+          Offset(projection.centerX, projection.horizonY + 24),
+          [
+            Colors.transparent,
+            (isDarkMode ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0)).withValues(alpha: 0.75),
+            Colors.transparent,
+          ],
+          const [0.0, 0.5, 1.0],
+        ),
+    );
+  }
+
+  // ── CİLALI SÜPERMARKET ZEMİNİ ────────────────────────────────────────────
+  void _drawStoreFloor(Canvas canvas, Size size, ArCameraProjection projection) {
+    final List<Color> floorColors = isDarkMode
+        ? [const Color(0xFF1E293B), const Color(0xFF0F172A)]
+        : [const Color(0xFFDDE3EA), const Color(0xFFF4F6F8)];
+
     canvas.drawRect(
       Rect.fromLTRB(0, projection.horizonY, size.width, size.height),
       Paint()
         ..shader = ui.Gradient.linear(
           Offset(projection.centerX, projection.horizonY),
           Offset(projection.centerX, size.height),
+          floorColors,
+        ),
+    );
+
+    canvas.save();
+    canvas.clipRect(Rect.fromLTRB(0, projection.horizonY, size.width, size.height));
+
+    // Merkezde koridor ışık yansıması (cilalı zemin hissi)
+    canvas.drawPath(
+      Path()
+        ..moveTo(projection.centerX - 18, projection.horizonY)
+        ..lineTo(projection.centerX + 18, projection.horizonY)
+        ..lineTo(projection.centerX + size.width * 0.34, size.height)
+        ..lineTo(projection.centerX - size.width * 0.34, size.height)
+        ..close(),
+      Paint()
+        ..shader = ui.Gradient.linear(
+          Offset(projection.centerX, projection.horizonY),
+          Offset(projection.centerX, size.height),
           [
-            Colors.teal.withValues(alpha: 0.06 + pulseValue * 0.04),
-            Colors.transparent,
+            Colors.white.withValues(alpha: isDarkMode ? 0.04 : 0.25),
+            Colors.white.withValues(alpha: isDarkMode ? 0.01 : 0.06),
           ],
         ),
     );
+
+    final tilePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8;
+
+    // Boyuna karo derz çizgileri
+    for (double lx = -7; lx <= 7; lx += 1.0) {
+      final seg = projection.projectClippedSegment(
+        (x: lx, y: 0.2, z: 0.0),
+        (x: lx, y: 18.0, z: 0.0),
+      );
+      if (seg == null) continue;
+      tilePaint.color = (isDarkMode ? Colors.white : const Color(0xFF64748B))
+          .withValues(alpha: lx.abs() < 0.01 ? 0.14 : 0.10);
+      canvas.drawLine(seg.a, seg.b, tilePaint);
+    }
+
+    // Enine karo derz çizgileri
+    for (int i = 1; i <= 24; i++) {
+      final double depth = i * 0.7;
+      final Offset? center = projection.project(0, depth, 0);
+      if (center == null || center.dy > size.height + 2) continue;
+      final double halfWidth = projection.widthAtDepth(depth, 8.0);
+      final double alpha = (0.14 / (1 + depth * 0.22)).clamp(0.02, 0.14);
+      tilePaint.color = (isDarkMode ? Colors.white : const Color(0xFF64748B)).withValues(alpha: alpha);
+      canvas.drawLine(
+        Offset(projection.centerX - halfWidth, center.dy),
+        Offset(projection.centerX + halfWidth, center.dy),
+        tilePaint,
+      );
+    }
+
+    canvas.restore();
   }
 
-  // ── 3D REYONLAR ────────────────────────────────────────────────────────────
+  // ── GERÇEK VERİLİ 3D REYONLAR ────────────────────────────────────────────
   void _drawShelves(Canvas canvas, ArCameraProjection projection) {
     final int gridH = layout.length;
     final int gridW = layout[0].length;
     final Point<int>? targetPoint = path.isNotEmpty ? path.last : null;
 
-    final visibleShelves = <({double lx, double ly, int gx, int gy, bool isTarget})>[];
+    // Hücre -> gerçek ürün eşleşmesi
+    final Map<String, Product> productByCell = {};
+    for (final p in shelfProducts) {
+      if (p.aisleX != null && p.aisleY != null) {
+        productByCell.putIfAbsent('${p.aisleX}_${p.aisleY}', () => p);
+      }
+    }
+
+    final visibleShelves = <({double lx, double ly, int gx, int gy, bool isTarget, Product? product})>[];
 
     for (int y = 0; y < gridH; y++) {
       for (int x = 0; x < gridW; x++) {
         if (layout[y][x] != 1) continue;
 
         final local = projection.toCamera(
-          (x - userPos!.x).toDouble(),
-          (y - userPos!.y).toDouble(),
+          x.toDouble() - _effectiveX,
+          y.toDouble() - _effectiveY,
         );
 
-        // Kameranın arkasındaki ve çok uzaktaki reyonları çizme.
-        if (local.y <= 0.35 || local.y > 14.0) continue;
-        // Görüş konisinin oldukça dışında kalanları da ele.
-        if (local.x.abs() > local.y * 1.7 + 2.0) continue;
+        // Ön kenarı hâlâ kameranın önündeyse (ly + 0.48 > 0.15) çiz -> kenardan geçerken kaybolmaz
+        if (local.y + 0.48 <= 0.15 || local.y > 14.5) continue;
+        if (local.x.abs() > max(local.y, 0.5) * 1.85 + 2.4) continue;
 
-        // Ekranın tamamen dışında kalan reyonları çizmeye gerek yok.
-        final Offset? projectedCenter = projection.project(local.x, local.y, 0);
+        final double testDepth = max(local.y, 0.35);
+        final Offset? projectedCenter = projection.project(local.x, testDepth, 0);
         if (projectedCenter == null) continue;
-        final double projectedHalfWidth = projection.widthAtDepth(local.y, 0.6);
-        if (projectedCenter.dx < -projectedHalfWidth ||
-            projectedCenter.dx > projection.width + projectedHalfWidth) {
+        final double projectedHalfWidth = projection.widthAtDepth(testDepth, 0.8);
+        if (projectedCenter.dx < -projectedHalfWidth - 60 ||
+            projectedCenter.dx > projection.width + projectedHalfWidth + 60) {
           continue;
         }
 
         final bool isTarget = targetPoint != null &&
             (targetPoint.x - x).abs() <= 1 &&
             (targetPoint.y - y).abs() <= 1;
-        visibleShelves.add((lx: local.x, ly: local.y, gx: x, gy: y, isTarget: isTarget));
+
+        Product? matched = productByCell['${x}_$y'];
+        if (matched == null && targetPoint != null && isTarget) {
+          matched = targetProduct;
+        }
+        visibleShelves.add((
+          lx: local.x,
+          ly: local.y,
+          gx: x,
+          gy: y,
+          isTarget: isTarget,
+          product: matched,
+        ));
       }
     }
 
-    // Ressam algoritması: önce uzak reyonlar, sonra yakın reyonlar.
+    // Painter's Algorithm: uzaktan yakına doğru çiz
     visibleShelves.sort((a, b) => b.ly.compareTo(a.ly));
 
-    // Hedefe en yakın tek bir reyon hücresini hedef olarak işaretle.
     int? targetIndex;
     if (targetPoint != null) {
       double bestDistance = double.infinity;
@@ -235,430 +317,303 @@ class ArPerspectivePainter extends CustomPainter {
       }
     }
 
-    int? nearestNonTargetIndex;
-    for (int i = visibleShelves.length - 1; i >= 0; i--) {
-      if (i == targetIndex) continue;
-      nearestNonTargetIndex = i;
-      break;
-    }
-
+    int shownBadges = 0;
     for (int i = 0; i < visibleShelves.length; i++) {
       final shelf = visibleShelves[i];
       final bool isTarget = i == targetIndex;
-      _drawShelf3D(
+      final bool showBadge = !isTarget &&
+          shownBadges < 3 &&
+          shelf.ly > 1.5 &&
+          shelf.ly < 8.5 &&
+          (shelf.gx + shelf.gy) % 3 == 0;
+      if (showBadge) shownBadges++;
+
+      ArShelfDrawer.draw(
         canvas,
         shelf.lx,
         shelf.ly,
-        projection,
-        isTarget,
-        showLabel: isTarget || i == nearestNonTargetIndex,
+        projection.project,
+        isTurkish,
+        isTargetShelf: isTarget,
+        shelfTitle: isTarget ? (targetLabel ?? shelf.product?.turkishCategory) : null,
+        gridX: shelf.gx,
+        gridY: shelf.gy,
+        isCameraActive: isCameraActive,
+        isDarkMode: isDarkMode,
+        showAisleBadge: showBadge,
+        shelfProduct: isTarget ? (targetProduct ?? shelf.product) : shelf.product,
+        remainingDistanceMeters: isTarget ? remainingDistance : null,
       );
     }
   }
 
-  void _drawShelf3D(
-    Canvas canvas,
-    double lx,
-    double ly,
-    ArCameraProjection projection,
-    bool isTarget, {
-    required bool showLabel,
-  }) {
-    const double hw = 0.5; // yarım genişlik / derinlik
-    const double zBot = 0.0;
-    const double zTop = 0.72;
-
-    final Offset? p1 = projection.project(lx - hw, ly - hw, zBot);
-    final Offset? p2 = projection.project(lx + hw, ly - hw, zBot);
-    final Offset? p3 = projection.project(lx + hw, ly + hw, zBot);
-    final Offset? p4 = projection.project(lx - hw, ly + hw, zBot);
-    final Offset? p5 = projection.project(lx - hw, ly - hw, zTop);
-    final Offset? p6 = projection.project(lx + hw, ly - hw, zTop);
-    final Offset? p7 = projection.project(lx + hw, ly + hw, zTop);
-    final Offset? p8 = projection.project(lx - hw, ly + hw, zTop);
-
-    if ([p1, p2, p3, p4, p5, p6, p7, p8].any((p) => p == null)) return;
-
-    final Offset np1 = p1!, np2 = p2!, np3 = p3!, np4 = p4!;
-    final Offset np5 = p5!, np6 = p6!, np7 = p7!, np8 = p8!;
-
-    final double alpha = ((14.0 - ly) / 14.0).clamp(0.25, 0.95);
-    final Color baseColor = isTarget ? const Color(0xFF0F766E) : const Color(0xFF1E293B);
-    final Color topColor = isTarget ? const Color(0xFF14B8A6) : const Color(0xFF334155);
-    final Color edgeColor = isTarget ? Colors.tealAccent : Colors.blueGrey;
-
-    // Yalnızca kameraya bakan yüzler çizilir; arka yüzlerin üst üste
-    // binmesi reyonları bulanık bir lekeye dönüştürüyordu.
-    final faces = <Path>[_makePath([np1, np2, np6, np5])]; // ön yüz
-    if (lx <= 0) faces.add(_makePath([np2, np3, np7, np6])); // sağ yüz
-    if (lx >= 0) faces.add(_makePath([np1, np4, np8, np5])); // sol yüz
-
-    for (final face in faces) {
-      canvas.drawPath(
-        face,
-        Paint()
-          ..color = baseColor.withValues(alpha: alpha * (isTarget ? 0.7 : 0.45))
-          ..style = PaintingStyle.fill,
-      );
-    }
-
-    // Üst yüz (daha parlak)
-    final topFace = _makePath([np5, np6, np7, np8]);
-    canvas.drawPath(
-      topFace,
-      Paint()
-        ..color = topColor.withValues(alpha: alpha * (isTarget ? 0.9 : 0.5))
-        ..style = PaintingStyle.fill,
-    );
-
-    if (isTarget) {
-      canvas.drawPath(
-        _makePath([np1, np2, np6, np5]),
-        Paint()
-          ..color = Colors.tealAccent.withValues(alpha: 0.08 * alpha)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6)
-          ..style = PaintingStyle.fill,
-      );
-    }
-
-    final edgePaint = Paint()
-      ..color = edgeColor.withValues(alpha: isTarget ? 0.85 * alpha : 0.3 * alpha)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = isTarget ? 1.5 : 0.7;
-
-    for (final face in faces) {
-      canvas.drawPath(face, edgePaint);
-    }
-    canvas.drawPath(topFace, edgePaint);
-
-    // ── HAVADA ASILI TABELA ─────────────────────────────────────────────────
-    if (showLabel && ly > 0.5 && ly < 10.0) {
-      final Offset? billboard = projection.project(lx, ly, zTop + 0.55);
-      if (billboard != null) {
-        final double textScale = projection.textScaleAtDepth(ly);
-        final String title = isTarget
-            ? (isTurkish ? '📍 HEDEF REYON' : '📍 TARGET AISLE')
-            : (isTurkish ? 'REYON' : 'AISLE');
-
-        final TextPainter tp = TextPainter(
-          text: TextSpan(
-            text: title,
-            style: GoogleFonts.outfit(
-              color: isTarget ? Colors.white : Colors.tealAccent.shade100,
-              fontSize: 10.0 * textScale,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          textDirection: TextDirection.ltr,
-        )..layout();
-
-        final double bgW = tp.width + 12 * textScale;
-        final double bgH = tp.height + 6 * textScale;
-        final Rect bgRect = Rect.fromCenter(center: billboard, width: bgW, height: bgH);
-
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(bgRect, Radius.circular(5 * textScale)),
-          Paint()
-            ..color = (isTarget ? const Color(0xFF0F766E) : const Color(0xFF0F172A))
-                .withValues(alpha: isTarget ? 0.95 : 0.72 * alpha),
-        );
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(bgRect, Radius.circular(5 * textScale)),
-          Paint()
-            ..color = (isTarget ? Colors.tealAccent : Colors.teal).withValues(alpha: isTarget ? 0.9 : 0.45 * alpha)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.0,
-        );
-        tp.paint(canvas, Offset(billboard.dx - tp.width / 2, billboard.dy - tp.height / 2));
-      }
-    }
-  }
-
-  Path _makePath(List<Offset> points) {
-    final path = Path();
-    path.moveTo(points[0].dx, points[0].dy);
-    for (int i = 1; i < points.length; i++) {
-      path.lineTo(points[i].dx, points[i].dy);
-    }
-    path.close();
-    return path;
-  }
-
-  // ── ZEMİN YOLU ─────────────────────────────────────────────────────────────
+  // ── YUMUŞAK PERSPEKTİF ZEMİN ROTASI & AKICI OKLAR ────────────────────────
   void _drawFloorPath(Canvas canvas, Size size, ArCameraProjection projection) {
     final List<Point<int>> remaining = path.sublist(activeIndex);
     if (remaining.isEmpty) return;
 
-    final localPath = <({double x, double y})>[];
-    for (final pt in remaining) {
-      localPath.add(projection.toCamera(
-        (pt.x - userPos!.x).toDouble(),
-        (pt.y - userPos!.y).toDouble(),
-      ));
+    // 1. Sürekli kamera konumundan başlayan dünya uzayı rotası
+    final worldPoints = <({double x, double y})>[];
+    worldPoints.add((x: _effectiveX, y: _effectiveY));
+
+    // İlk waypoint kullanıcıya çok yakınsa atla ki şerit geriye kıvrılmasın
+    for (int i = 0; i < remaining.length; i++) {
+      final pt = remaining[i];
+      final dist = hypot(pt.x - _effectiveX, pt.y - _effectiveY);
+      if (i == 0 && dist < 0.35 && remaining.length > 1) continue;
+      worldPoints.add((x: pt.x.toDouble(), y: pt.y.toDouble()));
     }
 
-    // Yolu kullanıcının ayağına bağlayan yakın çapa. Aksi halde şerit
-    // ekranın ortasında havada başlıyormuş gibi görünüyordu.
-    final List<({Offset p, double depth})> screenPoints = [];
-    final Offset? nearAnchor = projection.project(0, 0.72, 0.02);
-    if (nearAnchor != null) {
-      screenPoints.add((p: nearAnchor, depth: 0.72));
+    // 2. Köşeleri Chaikin alt-bölme ile yumuşat (keskin 90° kırılmaları önler)
+    final smoothedWorld = _smoothWorldPath(worldPoints);
+
+    // 3. Kamera uzayına çevir ve şeridi yamuk (trapezoid) perspektif segmentleriyle çiz
+    final localPts = <({double x, double y})>[];
+    for (final wp in smoothedWorld) {
+      localPts.add(projection.toCamera(wp.x - _effectiveX, wp.y - _effectiveY));
     }
 
-    for (final local in localPath) {
-      final Offset? p = projection.project(local.x, local.y, 0.02);
-      if (p == null) continue;
-      if (p.dy < projection.horizonY - 80 || p.dy > size.height + 120) continue;
-      screenPoints.add((p: p, depth: local.y));
-    }
-
-    if (screenPoints.length > 1) {
-      _drawPathRibbon(canvas, screenPoints, projection);
-      _drawChevrons(canvas, localPath, projection);
-    }
-
-    // ── HEDEF PORTALI ────────────────────────────────────────────────────────
-    final Point<int> targetPt = remaining.last;
-    final targetLocal = projection.toCamera(
-      (targetPt.x - userPos!.x).toDouble(),
-      (targetPt.y - userPos!.y).toDouble(),
-    );
-    if (targetLocal.y <= 0.2) return;
-
-    final Offset? ringCenter = projection.project(targetLocal.x, targetLocal.y, 0.02);
-    final Offset? beamTop = projection.project(targetLocal.x, targetLocal.y, 1.6);
-    if (ringCenter == null || beamTop == null) return;
-
-    final double r = (projection.focalLength * 0.42 / targetLocal.y).clamp(10.0, 70.0);
-
-    // Zemin halkası perspektif gereği yatay bir elips olarak çizilir.
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: ringCenter,
-        width: r * 2 * (1.15 + pulseValue * 0.2),
-        height: r * 0.9 * (1.15 + pulseValue * 0.2),
-      ),
-      Paint()
-        ..color = Colors.teal.withValues(alpha: 0.12 + pulseValue * 0.1)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.0,
-    );
-    canvas.drawOval(
-      Rect.fromCenter(center: ringCenter, width: r * 2, height: r * 0.9),
-      Paint()
-        ..color = Colors.tealAccent.withValues(alpha: 0.7)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.5,
-    );
-
-    // Yukarı yükselen ışın
-    canvas.drawPath(
-      Path()
-        ..moveTo(ringCenter.dx - r * 0.6, ringCenter.dy)
-        ..lineTo(ringCenter.dx + r * 0.6, ringCenter.dy)
-        ..lineTo(beamTop.dx + r * 0.22, beamTop.dy)
-        ..lineTo(beamTop.dx - r * 0.22, beamTop.dy)
-        ..close(),
-      Paint()
-        ..shader = ui.Gradient.linear(
-          ringCenter,
-          beamTop,
-          [Colors.teal.withValues(alpha: 0.55), Colors.transparent],
-        )
-        ..style = PaintingStyle.fill,
-    );
-
-    final Offset? crownPos = projection.project(
-      targetLocal.x,
-      targetLocal.y,
-      1.85 + sin(pulseValue * 2 * pi) * 0.08,
-    );
-    if (crownPos == null) return;
-
-    final double diamond = (r * 0.28).clamp(5.0, 14.0);
-    canvas.save();
-    canvas.translate(crownPos.dx, crownPos.dy);
-    canvas.rotate(pulseValue * 2 * pi);
-    final Rect d = Rect.fromCenter(center: Offset.zero, width: diamond, height: diamond);
-    canvas.drawRect(d, Paint()..color = Colors.teal.shade300);
-    canvas.drawRect(
-      d,
-      Paint()
-        ..color = Colors.white
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5,
-    );
-    canvas.rotate(pi / 4);
-    canvas.drawRect(
-      Rect.fromCenter(center: Offset.zero, width: diamond * 0.38, height: diamond * 0.38),
-      Paint()..color = Colors.white,
-    );
-    canvas.restore();
-
-    final TextPainter tp = TextPainter(
-      text: TextSpan(
-        text: isTurkish ? 'HEDEF' : 'GOAL',
-        style: TextStyle(
-          color: Colors.white,
-          fontSize: (r * 0.22).clamp(8.0, 13.0),
-          fontWeight: FontWeight.bold,
-          letterSpacing: 2.0,
-          shadows: [Shadow(color: Colors.teal.shade400, blurRadius: 10)],
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    tp.paint(canvas, Offset(crownPos.dx - tp.width / 2, crownPos.dy - diamond - tp.height - 4));
+    _drawPerspectiveCarpetRibbon(canvas, size, localPts, projection);
+    _drawFlowingChevrons(canvas, localPts, projection);
+    _drawTargetFloorPortal(canvas, remaining.last, projection);
   }
 
-  void _drawPathRibbon(
+  List<({double x, double y})> _smoothWorldPath(List<({double x, double y})> pts) {
+    if (pts.length < 3) return pts;
+    final smoothed = <({double x, double y})>[pts.first];
+    for (int i = 0; i < pts.length - 1; i++) {
+      final p0 = pts[i];
+      final p1 = pts[i + 1];
+      if (i > 0) {
+        smoothed.add((
+          x: p0.x * 0.75 + p1.x * 0.25,
+          y: p0.y * 0.75 + p1.y * 0.25,
+        ));
+      }
+      if (i < pts.length - 2) {
+        smoothed.add((
+          x: p0.x * 0.25 + p1.x * 0.75,
+          y: p0.y * 0.25 + p1.y * 0.75,
+        ));
+      }
+    }
+    smoothed.add(pts.last);
+    return smoothed;
+  }
+
+  void _drawPerspectiveCarpetRibbon(
     Canvas canvas,
-    List<({Offset p, double depth})> points,
+    Size size,
+    List<({double x, double y})> localPts,
     ArCameraProjection projection,
   ) {
-    for (int i = 0; i < points.length - 1; i++) {
-      final a = points[i];
-      final b = points[i + 1];
-      final double depth = ((a.depth + b.depth) / 2).clamp(0.5, 40.0);
-      final double w = (projection.focalLength * 0.18 / depth).clamp(3.0, 30.0);
+    const double outerHalfWorld = 0.24;
+    const double innerHalfWorld = 0.14;
 
-      canvas.drawLine(
-        a.p,
-        b.p,
+    for (int i = 0; i < localPts.length - 1; i++) {
+      final a = localPts[i];
+      final b = localPts[i + 1];
+      final double dx = b.x - a.x;
+      final double dy = b.y - a.y;
+      final double len = sqrt(dx * dx + dy * dy);
+      if (len < 1e-4) continue;
+
+      final double nx = -dy / len;
+      final double ny = dx / len;
+
+      _drawFloorQuad(
+        canvas,
+        projection,
+        (x: a.x - nx * outerHalfWorld, y: a.y - ny * outerHalfWorld, z: 0.015),
+        (x: a.x + nx * outerHalfWorld, y: a.y + ny * outerHalfWorld, z: 0.015),
+        (x: b.x + nx * outerHalfWorld, y: b.y + ny * outerHalfWorld, z: 0.015),
+        (x: b.x - nx * outerHalfWorld, y: b.y - ny * outerHalfWorld, z: 0.015),
         Paint()
-          ..color = Colors.tealAccent.withValues(alpha: 0.18)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = w * 2.2
-          ..strokeCap = StrokeCap.round
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10),
+          ..color = const Color(0xFF0D9488).withValues(alpha: 0.24)
+          ..style = PaintingStyle.fill,
       );
-      canvas.drawLine(
-        a.p,
-        b.p,
+
+      _drawFloorQuad(
+        canvas,
+        projection,
+        (x: a.x - nx * innerHalfWorld, y: a.y - ny * innerHalfWorld, z: 0.02),
+        (x: a.x + nx * innerHalfWorld, y: a.y + ny * innerHalfWorld, z: 0.02),
+        (x: b.x + nx * innerHalfWorld, y: b.y + ny * innerHalfWorld, z: 0.02),
+        (x: b.x - nx * innerHalfWorld, y: b.y - ny * innerHalfWorld, z: 0.02),
         Paint()
-          ..color = Colors.cyanAccent.withValues(alpha: 0.55)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = w * 0.55
-          ..strokeCap = StrokeCap.round,
+          ..color = const Color(0xFF14B8A6).withValues(alpha: 0.62)
+          ..style = PaintingStyle.fill,
       );
-      canvas.drawLine(
-        a.p,
-        b.p,
-        Paint()
-          ..color = Colors.white.withValues(alpha: 0.85)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = max(1.5, w * 0.18)
-          ..strokeCap = StrokeCap.round,
+
+      final centerSeg = projection.projectClippedSegment(
+        (x: a.x, y: a.y, z: 0.025),
+        (x: b.x, y: b.y, z: 0.025),
       );
+      if (centerSeg != null) {
+        canvas.drawLine(
+          centerSeg.a,
+          centerSeg.b,
+          Paint()
+            ..color = Colors.white.withValues(alpha: 0.85)
+            ..strokeWidth = 2.0
+            ..strokeCap = StrokeCap.round,
+        );
+      }
     }
   }
 
-  void _drawChevrons(
+  void _drawFloorQuad(
     Canvas canvas,
-    List<({double x, double y})> localPath,
+    ArCameraProjection projection,
+    ({double x, double y, double z}) q1,
+    ({double x, double y, double z}) q2,
+    ({double x, double y, double z}) q3,
+    ({double x, double y, double z}) q4,
+    Paint paint,
+  ) {
+    final s12 = projection.projectClippedSegment(q1, q4);
+    final s34 = projection.projectClippedSegment(q2, q3);
+    if (s12 == null || s34 == null) return;
+    canvas.drawPath(_makePath([s12.a, s34.a, s34.b, s12.b]), paint);
+  }
+
+  void _drawFlowingChevrons(
+    Canvas canvas,
+    List<({double x, double y})> localPts,
     ArCameraProjection projection,
   ) {
-    for (int i = 0; i < localPath.length - 1; i++) {
-      final a = localPath[i];
-      final b = localPath[i + 1];
+    for (int i = 0; i < localPts.length - 1; i++) {
+      final a = localPts[i];
+      final b = localPts[i + 1];
+      final seg = projection.projectClippedSegment(
+        (x: a.x, y: a.y, z: 0.03),
+        (x: b.x, y: b.y, z: 0.03),
+      );
+      if (seg == null) continue;
+      final double angle = atan2(seg.b.dy - seg.a.dy, seg.b.dx - seg.a.dx);
 
-      final Offset? aScreen = projection.project(a.x, a.y, 0.03);
-      final Offset? bScreen = projection.project(b.x, b.y, 0.03);
-      if (aScreen == null || bScreen == null) continue;
-      final double angle = atan2(bScreen.dy - aScreen.dy, bScreen.dx - aScreen.dx);
-
-      for (double t = 0.2; t < 1.0; t += 0.34) {
-        final double dynT = (t + pulseValue * 0.3) % 1.0;
+      for (double t = 0.15; t < 1.0; t += 0.45) {
+        final double dynT = (t + pulseValue * 0.45) % 1.0;
         final double lx = a.x + (b.x - a.x) * dynT;
         final double ly = a.y + (b.y - a.y) * dynT;
+        if (ly <= ArCameraProjection.nearClip + 0.15) continue;
         final Offset? pos = projection.project(lx, ly, 0.03);
         if (pos == null) continue;
 
-        final double depthScale = (1.0 - ly / 14.0).clamp(0.2, 0.95);
-        final double arrowSize = (projection.focalLength * 0.09 / max(ly, 0.3)).clamp(4.0, 16.0);
+        final double depthScale = (1.0 - ly / 14.0).clamp(0.25, 0.95);
+        final double arrowSize = (projection.focalLength * 0.08 / max(ly, 0.4)).clamp(4.0, 14.0);
 
         canvas.save();
         canvas.translate(pos.dx, pos.dy);
         canvas.rotate(angle);
-
         final chevron = Path()
-          ..moveTo(-arrowSize * 0.8, -arrowSize * 0.7)
-          ..lineTo(arrowSize * 0.8, 0)
-          ..lineTo(-arrowSize * 0.8, arrowSize * 0.7)
+          ..moveTo(-arrowSize * 0.75, -arrowSize * 0.65)
+          ..lineTo(arrowSize * 0.75, 0)
+          ..lineTo(-arrowSize * 0.75, arrowSize * 0.65)
           ..lineTo(-arrowSize * 0.25, 0)
           ..close();
 
         canvas.drawPath(
           chevron,
-          Paint()
-            ..color = Colors.tealAccent.withValues(alpha: depthScale)
-            ..style = PaintingStyle.fill,
-        );
-        canvas.drawPath(
-          chevron,
-          Paint()
-            ..color = Colors.white.withValues(alpha: 0.5)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 0.8,
+          Paint()..color = Colors.white.withValues(alpha: 0.92 * depthScale),
         );
         canvas.restore();
       }
     }
   }
 
-  // ── SANDIK ─────────────────────────────────────────────────────────────────
+  void _drawTargetFloorPortal(
+    Canvas canvas,
+    Point<int> targetPt,
+    ArCameraProjection projection,
+  ) {
+    final targetLocal = projection.toCamera(
+      targetPt.x.toDouble() - _effectiveX,
+      targetPt.y.toDouble() - _effectiveY,
+    );
+    if (targetLocal.y <= 0.2) return;
+
+    final Offset? ringCenter = projection.project(targetLocal.x, targetLocal.y, 0.02);
+    final Offset? beamTop = projection.project(targetLocal.x, targetLocal.y, 1.5);
+    if (ringCenter == null || beamTop == null) return;
+
+    final double r = (projection.focalLength * 0.40 / targetLocal.y).clamp(10.0, 68.0);
+
+    // Zemin nabız halkası
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: ringCenter,
+        width: r * 2 * (1.1 + pulseValue * 0.22),
+        height: r * 0.85 * (1.1 + pulseValue * 0.22),
+      ),
+      Paint()
+        ..color = const Color(0xFF14B8A6).withValues(alpha: 0.28 * (1.0 - pulseValue * 0.5))
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0,
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: ringCenter, width: r * 1.9, height: r * 0.8),
+      Paint()
+        ..color = const Color(0xFF2DD4BF).withValues(alpha: 0.85)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5,
+    );
+
+    // Hedefe yönlendiren hafif saydam AR ışık sütunu
+    canvas.drawPath(
+      Path()
+        ..moveTo(ringCenter.dx - r * 0.52, ringCenter.dy)
+        ..lineTo(ringCenter.dx + r * 0.52, ringCenter.dy)
+        ..lineTo(beamTop.dx + r * 0.16, beamTop.dy)
+        ..lineTo(beamTop.dx - r * 0.16, beamTop.dy)
+        ..close(),
+      Paint()
+        ..shader = ui.Gradient.linear(
+          ringCenter,
+          beamTop,
+          [const Color(0xFF14B8A6).withValues(alpha: 0.42), Colors.transparent],
+        ),
+    );
+  }
+
+  // ── PROMOSYON KUTUSU & ENGEL KONİSİ ───────────────────────────────────────
   void _drawChest(Canvas canvas, ArCameraProjection projection) {
     final local = projection.toCamera(
-      (chestPos!.x - userPos!.x).toDouble(),
-      (chestPos!.y - userPos!.y).toDouble(),
+      chestPos!.x.toDouble() - _effectiveX,
+      chestPos!.y.toDouble() - _effectiveY,
     );
     if (local.y <= 0.25) return;
 
-    // Sandığı ekran dikdörtgeni olarak havada değil, zemine basacak şekilde
-    // taban ve üst noktalarının projeksiyonundan üretiyoruz.
     final Offset? base = projection.project(local.x, local.y, 0);
     final Offset? top = projection.project(
       local.x,
       local.y,
-      0.38 + sin(pulseValue * 2 * pi) * 0.05,
+      0.34 + sin(pulseValue * 2 * pi) * 0.04,
     );
     if (base == null || top == null) return;
 
-    final double boxW = (projection.focalLength * 0.36 / local.y).clamp(20.0, 120.0);
+    final double boxW = (projection.focalLength * 0.30 / local.y).clamp(18.0, 96.0);
     final double boxH = max(12.0, base.dy - top.dy);
-    final Rect rect = Rect.fromLTRB(
-      base.dx - boxW / 2,
-      base.dy - boxH,
-      base.dx + boxW / 2,
-      base.dy,
-    );
+    final Rect rect = Rect.fromLTRB(base.dx - boxW / 2, base.dy - boxH, base.dx + boxW / 2, base.dy);
 
-    canvas.drawRect(
-      rect.inflate(9.0 + 3.0 * sin(pulseValue * 2 * pi)),
-      Paint()
-        ..color = Colors.amber.withValues(alpha: 0.2)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10),
-    );
     canvas.drawRRect(
-      RRect.fromRectAndRadius(rect, Radius.circular(boxW * 0.12)),
+      RRect.fromRectAndRadius(rect, Radius.circular(boxW * 0.16)),
       Paint()
         ..shader = ui.Gradient.linear(
           rect.topCenter,
           rect.bottomCenter,
-          [Colors.amber.shade200, Colors.amber.shade700, Colors.amber.shade900],
-          [0.0, 0.55, 1.0],
+          [const Color(0xFFFDE68A), const Color(0xFFF59E0B)],
         ),
     );
     canvas.drawCircle(rect.center, boxW * 0.14, Paint()..color = Colors.white);
 
-    final TextPainter tp = TextPainter(
+    final tp = TextPainter(
       text: TextSpan(
-        text: isTurkish ? '🎁 AR KUTUSU' : '🎁 AR CHEST',
+        text: isTurkish ? '🎁 KUPON' : '🎁 COUPON',
         style: GoogleFonts.outfit(
-          color: Colors.amber.shade200,
-          fontSize: (boxW * 0.14).clamp(8.0, 14.0),
+          color: Colors.amber.shade700,
+          fontSize: (boxW * 0.15).clamp(8.5, 13.0),
           fontWeight: FontWeight.bold,
-          shadows: const [Shadow(color: Colors.black, blurRadius: 4)],
         ),
       ),
       textDirection: TextDirection.ltr,
@@ -666,57 +621,99 @@ class ArPerspectivePainter extends CustomPainter {
     tp.paint(canvas, Offset(rect.center.dx - tp.width / 2, rect.top - tp.height - 4));
   }
 
-  // ── ENGEL ──────────────────────────────────────────────────────────────────
   void _drawObstacle(Canvas canvas, ArCameraProjection projection) {
     final local = projection.toCamera(
-      (obstaclePos!.x - userPos!.x).toDouble(),
-      (obstaclePos!.y - userPos!.y).toDouble(),
+      obstaclePos!.x.toDouble() - _effectiveX,
+      obstaclePos!.y.toDouble() - _effectiveY,
     );
-    if (local.y <= 0.25) return;
+    if (local.y <= 0.35) return;
 
     final Offset? base = projection.project(local.x, local.y, 0);
-    final Offset? top = projection.project(local.x, local.y, 0.7);
+    final Offset? top = projection.project(local.x, local.y, 0.88);
     if (base == null || top == null) return;
 
-    final double boxW = (projection.focalLength * 0.55 / local.y).clamp(28.0, 170.0);
-    final double boxH = max(16.0, base.dy - top.dy);
-    final Rect rect = Rect.fromLTRB(
-      base.dx - boxW / 2,
-      base.dy - boxH,
-      base.dx + boxW / 2,
-      base.dy,
-    );
+    final double coneW = (projection.focalLength * 0.24 / local.y).clamp(18.0, 68.0);
+    final double coneH = max(24.0, base.dy - top.dy);
 
-    canvas.drawRect(
-      rect.inflate(7.0 + 2.0 * pulseValue),
+    // 1. Zemin temas gölgesi ve siyah kauçuk taban
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: base.translate(3, 2),
+        width: coneW * 1.18,
+        height: coneW * 0.34,
+      ),
       Paint()
-        ..color = Colors.red.withValues(alpha: 0.18)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
+        ..color = Colors.black.withValues(alpha: 0.32)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
     );
     canvas.drawRRect(
-      RRect.fromRectAndRadius(rect, Radius.circular(boxW * 0.1)),
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(center: base, width: coneW * 1.05, height: max(5.0, coneW * 0.20)),
+        const Radius.circular(3),
+      ),
+      Paint()..color = const Color(0xFF1E293B),
+    );
+
+    // 2. Dik duran 3B koni gövdesi (ışık + gölge hacmi)
+    final double topR = coneW * 0.14;
+    final double botR = coneW * 0.42;
+    final double tipY = base.dy - coneH;
+    final coneBody = Path()
+      ..moveTo(base.dx - botR, base.dy - 2)
+      ..lineTo(base.dx + botR, base.dy - 2)
+      ..lineTo(base.dx + topR, tipY)
+      ..lineTo(base.dx - topR, tipY)
+      ..close();
+
+    canvas.drawPath(
+      coneBody,
       Paint()
         ..shader = ui.Gradient.linear(
-          rect.topLeft,
-          rect.bottomRight,
-          [Colors.orange.shade700, Colors.black, Colors.orange.shade700, Colors.black],
-          [0.0, 0.35, 0.7, 1.0],
+          Offset(base.dx - botR, tipY),
+          Offset(base.dx + botR, base.dy),
+          [
+            const Color(0xFFFB923C),
+            const Color(0xFFF97316),
+            const Color(0xFFC2410C),
+          ],
+          const [0.0, 0.55, 1.0],
         ),
     );
 
-    final TextPainter tp = TextPainter(
-      text: TextSpan(
-        text: isTurkish ? '⚠️ DİKKAT' : '⚠️ CAUTION',
-        style: GoogleFonts.outfit(
-          color: Colors.red.shade400,
-          fontSize: (boxW * 0.12).clamp(9.0, 15.0),
-          fontWeight: FontWeight.bold,
-          shadows: const [Shadow(color: Colors.black, blurRadius: 4)],
-        ),
+    // Üst yuvarlak kapak (3B silindirik his)
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(base.dx, tipY),
+        width: topR * 2,
+        height: max(3.5, topR * 0.7),
       ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    tp.paint(canvas, Offset(rect.center.dx - tp.width / 2, rect.top - tp.height - 4));
+      Paint()..color = const Color(0xFFFDBA74),
+    );
+
+    // 3. Çift reflektör şerit
+    for (final ratio in [0.40, 0.68]) {
+      final yBand = base.dy - coneH * ratio;
+      final halfBand = ui.lerpDouble(botR, topR, ratio)!;
+      final bandH = (coneH * 0.10).clamp(2.5, 9.0);
+      final band = Path()
+        ..moveTo(base.dx - halfBand, yBand + bandH * 0.5)
+        ..lineTo(base.dx + halfBand, yBand + bandH * 0.5)
+        ..lineTo(base.dx + halfBand * 0.90, yBand - bandH * 0.5)
+        ..lineTo(base.dx - halfBand * 0.90, yBand - bandH * 0.5)
+        ..close();
+      canvas.drawPath(band, Paint()..color = Colors.white.withValues(alpha: 0.94));
+    }
+  }
+
+  double hypot(double dx, double dy) => sqrt(dx * dx + dy * dy);
+
+  Path _makePath(List<Offset> points) {
+    final path = Path()..moveTo(points[0].dx, points[0].dy);
+    for (int i = 1; i < points.length; i++) {
+      path.lineTo(points[i].dx, points[i].dy);
+    }
+    path.close();
+    return path;
   }
 
   @override
@@ -733,6 +730,14 @@ class ArPerspectivePainter extends CustomPainter {
         old.hasChest != hasChest ||
         old.chestPos != chestPos ||
         old.hasObstacle != hasObstacle ||
-        old.obstaclePos != obstaclePos;
+        old.obstaclePos != obstaclePos ||
+        old.cameraX != cameraX ||
+        old.cameraY != cameraY ||
+        old.horizonOffset != horizonOffset ||
+        old.targetLabel != targetLabel ||
+        old.remainingDistance != remainingDistance ||
+        old.targetProduct != targetProduct ||
+        old.isCameraActive != isCameraActive ||
+        old.isDarkMode != isDarkMode;
   }
 }

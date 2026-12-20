@@ -65,3 +65,7 @@ lib/firebase_options.dart
 *.p12
 **/key.properties
 android/keystore/
+
+# Internal reports & planning markdown files (keep README.md)
+/*.md
+!/README.md

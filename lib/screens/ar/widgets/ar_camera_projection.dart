@@ -1,20 +1,18 @@
 import 'dart:math';
 import 'dart:ui';
 
-/// AR sahnesinde kullanılan basit iğne deliği (pinhole) kamera projeksiyonu.
+/// AR sahnesinde kullanılan perspektif (pinhole) kamera projeksiyonu.
 ///
 /// Dünya koordinatları:
 /// - `x`: sağa (doğu) doğru grid ekseni,
 /// - `y`: ileri (güney) doğru grid ekseni,
-/// - `z`: zeminden yukarı doğru yükseklik (grid birimi).
+/// - `z`: zeminden yukarı doğru yükseklik (grid birimi, 1 hücre ≈ 1.6m).
 ///
-/// Kamera kullanıcının konumunda durur ve `headingDegrees` yönüne bakar.
-/// Böylece ilerideki noktalar ufuk çizgisine yaklaşır, yakındaki noktalar
-/// ekranın altına doğru büyür. Bu, önceki ters projeksiyonun aksine doğru
-/// perspektif hissini verir.
+/// Sürekli alt-hücre koordinatları (`cameraX`, `cameraY`) desteklenir; böylece
+/// yürüyüş ve dönüşler kesik atlamalar yerine 60 FPS akıcılıkta çalışır.
 class ArCameraProjection {
-  /// Kameranın zeminden yüksekliği (grid birimi). 1 hücre ~2 m kabul edilir.
-  static const double defaultEyeHeight = 0.85;
+  /// Kameranın zeminden yüksekliği (grid birimi).
+  static const double defaultEyeHeight = 0.92;
 
   /// Kameranın hemen önündeki noktaların sonsuza kaçmasını engelleyen eşik.
   static const double nearClip = 0.08;
@@ -27,6 +25,8 @@ class ArCameraProjection {
   final double eyeHeight;
   final double headingRad;
   final Point<int>? userPos;
+  final double? cameraX;
+  final double? cameraY;
 
   ArCameraProjection({
     required this.width,
@@ -36,15 +36,20 @@ class ArCameraProjection {
     double? horizonY,
     double? focalLength,
     this.eyeHeight = defaultEyeHeight,
-  })  : horizonY = horizonY ?? height * 0.42,
+    this.cameraX,
+    this.cameraY,
+  })  : horizonY = horizonY ?? height * 0.43,
         centerX = width / 2,
-        focalLength = focalLength ?? width * 0.9,
+        focalLength = focalLength ?? max(width, 320) * 0.92,
         headingRad = headingDegrees * pi / 180.0;
+
+  double get originX => cameraX ?? (userPos?.x.toDouble() ?? 0.0);
+  double get originY => cameraY ?? (userPos?.y.toDouble() ?? 0.0);
+  bool get hasOrigin => (cameraX != null && cameraY != null) || userPos != null;
 
   /// Grid koordinat farkını kamera uzayına çevirir.
   ///
-  /// Dönen `x` sağ tarafı (+), `y` ileri yönü (+) temsil eder. Yatay eksen
-  /// önceki sürümde aynalandığı için reyonlar ters tarafta görünüyordu.
+  /// Dönen `x` sağ tarafı (+), `y` ileri yönü (+) temsil eder.
   ({double x, double y}) toCamera(double dx, double dy) {
     final double c = cos(headingRad);
     final double s = sin(headingRad);
@@ -59,13 +64,52 @@ class ArCameraProjection {
     return Offset(sx, sy);
   }
 
-  /// Grid noktasını doğrudan projekte eder.
+  /// Grid noktasını doğrudan projekte eder (tam sayı veya alt-hücre).
   Offset? projectGrid(int gx, int gy, double z) {
-    final Point<int>? origin = userPos;
-    if (origin == null) return null;
-    final ({double x, double y}) local =
-        toCamera((gx - origin.x).toDouble(), (gy - origin.y).toDouble());
+    if (!hasOrigin) return null;
+    final local = toCamera(gx.toDouble() - originX, gy.toDouble() - originY);
     return project(local.x, local.y, z);
+  }
+
+  /// Dünya uzayındaki sürekli (double) koordinatı doğrudan projekte eder.
+  Offset? projectWorld(double wx, double wy, double z) {
+    if (!hasOrigin) return null;
+    final local = toCamera(wx - originX, wy - originY);
+    return project(local.x, local.y, z);
+  }
+
+  /// İki 3B kamera noktası arasındaki doğruyu yakın kırpma düzlemine (`nearClip`)
+  /// göre kırparak her iki ucunu projekte eder. Yakından geçerken objelerin aniden
+  /// kaybolmasını önler.
+  ({Offset a, Offset b})? projectClippedSegment(
+    ({double x, double y, double z}) p1,
+    ({double x, double y, double z}) p2,
+  ) {
+    var a = p1;
+    var b = p2;
+    const double clipY = nearClip + 0.02;
+
+    if (a.y <= clipY && b.y <= clipY) return null;
+    if (a.y < clipY) {
+      final t = (clipY - a.y) / (b.y - a.y);
+      a = (
+        x: a.x + (b.x - a.x) * t,
+        y: clipY,
+        z: a.z + (b.z - a.z) * t,
+      );
+    } else if (b.y < clipY) {
+      final t = (clipY - b.y) / (a.y - b.y);
+      b = (
+        x: b.x + (a.x - b.x) * t,
+        y: clipY,
+        z: b.z + (a.z - b.z) * t,
+      );
+    }
+
+    final sa = project(a.x, a.y, a.z);
+    final sb = project(b.x, b.y, b.z);
+    if (sa == null || sb == null) return null;
+    return (a: sa, b: sb);
   }
 
   /// Verilen derinlikte [cells] hücre genişliğinin ekrandaki karşılığı.

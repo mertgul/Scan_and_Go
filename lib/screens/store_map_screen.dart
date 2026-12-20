@@ -132,7 +132,20 @@ class _StoreMapScreenState extends State<StoreMapScreen> {
               if (_activeStepIndex < _steps.length) {
                 targetLabel = _steps[_activeStepIndex]['title'] ?? "";
               }
-              arProvider.setPath(_finalPath, targetLabel, loc.isTurkish, layout: _layout);
+              Product? resolvedProduct = widget.targetProduct;
+              if (resolvedProduct == null && _orderedStops.isNotEmpty) {
+                final prods = _orderedStops.first['products'];
+                if (prods is List<Product> && prods.isNotEmpty) {
+                  resolvedProduct = prods.first;
+                }
+              }
+              arProvider.setPath(
+                _finalPath,
+                targetLabel,
+                loc.isTurkish,
+                layout: _layout,
+                targetProduct: resolvedProduct,
+              );
               Navigator.push(context, MaterialPageRoute(builder: (context) => const ArNavigationScreen()));
             },
           ),

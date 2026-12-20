@@ -61,7 +61,7 @@ dependencies:
   flutter_local_notifications: ^22.3.0
   vector_math: ^2.1.4
   flutter_secure_storage: ^10.3.4
-  pay: ^4.0.1
+  pay: ^3.3.0
 
 dev_dependencies:
   flutter_test:

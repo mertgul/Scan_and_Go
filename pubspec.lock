@@ -936,18 +936,18 @@ packages:
     dependency: "direct main"
     description:
       name: pay
-      sha256: "1444be2a1a4f2a51275fa243f4b41da77511f3d60fbb7b4e6c3a38131fa350ea"
+      sha256: e012871f065c188e4c275e30b0000c174f6df99101ef137f9cc52ed13fad80e8
       url: "https://pub.dev"
     source: hosted
-    version: "4.0.1"
+    version: "3.3.0"
   pay_android:
     dependency: transitive
     description:
       name: pay_android
-      sha256: ec0f576e98548ba4c00585bf62f5e76dbccac4b04788168239dfe0c066ed37f3
+      sha256: "27dab62d564290aea584b6b39dbbda390b935d6d7296b54bc28de65579bfb049"
       url: "https://pub.dev"
     source: hosted
-    version: "4.0.1"
+    version: "3.2.0"
   pay_ios:
     dependency: transitive
     description:
